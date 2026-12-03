@@ -390,7 +390,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
     <div class="bk-msg" id="bkMsg"></div>
     <textarea class="bk-text" id="bkText" readonly hidden></textarea>
   </div>
-  <p class="app-ver">Versión 13</p>
+  <p class="app-ver">Versión 14</p>
 </div>
 
 <nav class="bnav">
@@ -585,9 +585,9 @@ function renderMonthlySummary(){
       <div class="rpt-change ${expCls}">${expChg.txt}</div>
     </div>
     <div class="rpt-box">
-      <div class="rpt-label">Ahorro</div>
-      <div class="rpt-val" style="color:${savThis>=0?'var(--green)':'var(--red)'}">${f$(savThis)}</div>
-      <div class="rpt-change ${savChg.cls}">${savChg.txt}</div>
+      <div class="rpt-label">Balance del mes</div>
+      <div class="rpt-val" style="color:${incThis===0?'var(--fg3)':savThis>=0?'var(--green)':'var(--red)'}">${f$(savThis)}</div>
+      <div class="rpt-change rpt-neutral">${incThis===0?'Aún no te entra el sueldo':savThis>=0?'Te sobra este mes':'Gastaste más de lo que entró'}</div>
     </div>
   </div>`;
 }
