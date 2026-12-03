@@ -390,7 +390,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
     <div class="bk-msg" id="bkMsg"></div>
     <textarea class="bk-text" id="bkText" readonly hidden></textarea>
   </div>
-  <p class="app-ver">Versión 9</p>
+  <p class="app-ver">Versión 10</p>
 </div>
 
 <nav class="bnav">
@@ -1479,6 +1479,24 @@ async function fetchAjustes(){
         }
         payN++;
       });
+      // Deshace una cuota marcada por error (igual que el botón Deshacer).
+      let undoN=0;
+      (a.unmarkPaid||[]).forEach(u=>{
+        const type=u.type==='fixed'?'fixed':'debts';
+        const list=type==='fixed'?D.fixedExpenses:D.debts;
+        const src=list.find(x=>norm(x.name)===norm(u.name));if(!src)return;
+        const ps=D.paidStatus[u.month];if(!ps||!ps[type])return;
+        const i=ps[type].findIndex(r=>r&&r.id===src.id&&(u.amount==null||r.amount===u.amount));if(i<0)return;
+        const rec=ps[type][i];
+        const acc=D.accounts.find(x=>x.id===rec.accountId);if(acc)acc.balance+=rec.amount;
+        if(rec.expenseId)D.expenses=D.expenses.filter(e=>e.id!==rec.expenseId);
+        if(type==='debts'){
+          if(rec.debtDown)src.balance+=rec.debtDown;
+          if(src.payments){const pi=src.payments.findIndex(p=>p.psMonth===u.month&&p.amount===rec.amount);if(pi>=0)src.payments.splice(pi,1)}
+        }
+        ps[type].splice(i,1);undoN++;
+      });
+      if(undoN)said.push(undoN===1?'Se quitó 1 pago repetido.':'Se quitaron '+undoN+' pagos repetidos.');
       // Fija el saldo de una cuenta al valor real.
       Object.keys(a.setBalances||{}).forEach(name=>{
         const acc=D.accounts.find(x=>norm(x.name)===norm(name));if(!acc)return;
