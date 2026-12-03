@@ -5,6 +5,7 @@
 // config.json (privado, no va al repositorio):
 //   since          ISO; correos anteriores se ignoran (los saldos ya los incluyen)
 //   ownAccounts    { "<número destino>": "Nequi" }  transferencias a cuentas propias
+//   payAccounts    { "<número destino>": { type, name, mark } }  transferir ahí es pagar esa deuda
 //   nequiCredits   { "<número de crédito>": "<nombre de la deuda en la app>" }
 //   incomeNames    { "<texto del banco>": "<nombre a mostrar>" }
 //   payRules       [{ match: "<regex>", amount?: n, pays: { type: "fixed"|"debts", name } }]
@@ -77,7 +78,13 @@ for (const m of mails) {
       movements.push({ ...base, kind: 'gasto', amount: money(x[1]), account: 'Bancolombia', desc: 'Pago con QR', cat: 'Otros' });
     } else if ((x = body.match(/Transferiste \$([\d.,]+) desde tu cuenta \*?\d+ a la cuenta \*?(\d+)/i))) {
       const own = (cfg.ownAccounts || {})[x[2]];
-      if (own) movements.push({ ...base, kind: 'transfer', amount: money(x[1]), account: 'Bancolombia', to: own });
+      // Cuentas a las que pasas plata para pagar una deuda (p. ej. la Cuenta Nu para la tarjeta).
+      const payTo = Object.entries(cfg.payAccounts || {}).find(([n]) => x[2].endsWith(n) || n.endsWith(x[2]));
+      if (payTo) {
+        const amount = money(x[1]), p = payTo[1];
+        movements.push({ ...base, kind: 'gasto', amount, account: 'Bancolombia', desc: p.name, cat: 'Deudas',
+          pays: { type: p.type, name: p.name }, month: p.mark ? date.slice(0, 7) : undefined });
+      } else if (own) movements.push({ ...base, kind: 'transfer', amount: money(x[1]), account: 'Bancolombia', to: own });
       else movements.push({ ...base, kind: 'gasto', amount: money(x[1]), account: 'Bancolombia', desc: 'Transferencia a *' + x[2].slice(-4), cat: 'Otros' });
     } else if ((x = body.match(/Retiraste \$([\d.,]+) en (.+?) de tu T/i))) {
       movements.push({ ...base, kind: 'transfer', amount: money(x[1]), account: 'Bancolombia', to: 'Efectivo' });
