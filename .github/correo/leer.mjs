@@ -50,7 +50,7 @@ const payment = (name, amount, date) => {
   return { pays: { type: p.type, name: p.name }, month: p.mark ? date.slice(0, 7) : undefined };
 };
 const incomeName = raw => {
-  const k = Object.keys(cfg.incomeNames || {}).find(k => clean(raw).toUpperCase().startsWith(k.toUpperCase()));
+  const k = Object.keys(cfg.incomeNames || {}).find(k => clean(raw).toUpperCase().includes(k.toUpperCase()));
   return k ? cfg.incomeNames[k] : title(raw);
 };
 const MESES = { enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6, julio: 7, agosto: 8, septiembre: 9, octubre: 10, noviembre: 11, diciembre: 12 };
