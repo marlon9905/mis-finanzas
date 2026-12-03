@@ -390,7 +390,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
     <div class="bk-msg" id="bkMsg"></div>
     <textarea class="bk-text" id="bkText" readonly hidden></textarea>
   </div>
-  <p class="app-ver">Versión 14</p>
+  <p class="app-ver">Versión 15</p>
 </div>
 
 <nav class="bnav">
@@ -781,6 +781,8 @@ function payFijo(type,id,baseAmt,name){
 
 function findCatFor(name){
   const n=name.toLowerCase().trim();
+  // Lo de la moto (SOAT, tecnomecánica, repuestos) va a Moto aunque sea una deuda.
+  if(/\bmoto\b/.test(n)){const mc=D.categories.find(x=>x.name==='Moto');if(mc)return mc.id}
   // Check if it's a debt name → Deudas category
   const isDebt=D.debts.some(d=>d.name.toLowerCase().trim()===n);
   if(isDebt){const dc=D.categories.find(x=>x.name==='Deudas');if(dc)return dc.id}
@@ -1480,7 +1482,7 @@ async function fetchAjustes(){
           D.debts.push({id:nid(),name:r.name,entity:r.entity||'',
             totalOriginal:r.totalOriginal!=null?r.totalOriginal:(r.balance||0),
             balance:r.balance||0,monthlyTarget:r.monthlyTarget||0,
-            endDate:r.endDate||'',schedule:[],payments:[]});
+            endDate:r.endDate||'',schedule:[],payments:[],...(r.dueDay?{dueDay:r.dueDay}:{})});
         }else{
           if(r.balance!=null)d.balance=r.balance;
           if(r.totalOriginal!=null)d.totalOriginal=r.totalOriginal;
@@ -1488,6 +1490,7 @@ async function fetchAjustes(){
           if(r.entity)d.entity=r.entity;
           if(r.monthlyTarget!=null)d.monthlyTarget=r.monthlyTarget;
           if(r.endDate!=null)d.endDate=r.endDate;
+          if(r.dueDay!=null)d.dueDay=r.dueDay;
         }
         // Fija la cuota de meses puntuales (p. ej. el pago mínimo de la tarjeta).
         if(r.schedule){
