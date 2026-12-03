@@ -390,7 +390,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
     <div class="bk-msg" id="bkMsg"></div>
     <textarea class="bk-text" id="bkText" readonly hidden></textarea>
   </div>
-  <p class="app-ver">Versión 7</p>
+  <p class="app-ver">Versión 8</p>
 </div>
 
 <nav class="bnav">
@@ -1393,12 +1393,65 @@ async function fetchAjustes(){
         const x=D.expenses.find(e=>e.id===r.id&&norm(e.desc)===norm(r.desc));if(!x)return;
         const id=catId(r.cat);if(x.catId!==id){x.catId=id;moved++}
       });
+      let debtsN=0,rmN=0,payN=0,balN=0;
+      // Crea o actualiza una deuda, buscándola por nombre.
+      (a.upsertDebts||[]).forEach(r=>{
+        let d=D.debts.find(x=>norm(x.name)===norm(r.name));
+        if(!d){
+          D.debts.push({id:nid(),name:r.name,entity:r.entity||'',
+            totalOriginal:r.totalOriginal!=null?r.totalOriginal:(r.balance||0),
+            balance:r.balance||0,monthlyTarget:r.monthlyTarget||0,
+            endDate:r.endDate||'',schedule:[],payments:[]});
+        }else{
+          if(r.balance!=null)d.balance=r.balance;
+          if(r.totalOriginal!=null)d.totalOriginal=r.totalOriginal;
+          else if(r.balance!=null&&!(d.totalOriginal>=r.balance))d.totalOriginal=r.balance;
+          if(r.entity)d.entity=r.entity;
+          if(r.monthlyTarget!=null)d.monthlyTarget=r.monthlyTarget;
+          if(r.endDate!=null)d.endDate=r.endDate;
+        }
+        debtsN++;
+      });
+      // Quita un gasto fijo por nombre (p. ej. cuando pasa a ser deuda).
+      (a.removeFixed||[]).forEach(name=>{
+        const i=D.fixedExpenses.findIndex(f=>norm(f.name)===norm(name));
+        if(i>=0){D.fixedExpenses.splice(i,1);rmN++}
+      });
+      // Registra el pago de una cuota: baja el saldo y lo marca pagado.
+      (a.payDebts||[]).forEach(p=>{
+        const d=D.debts.find(x=>norm(x.name)===norm(p.name));if(!d)return;
+        if(!d.payments)d.payments=[];
+        if(d.payments.some(x=>x.amount===p.amount&&x.date===p.date))return;
+        const acc=D.accounts.find(x=>norm(x.name)===norm(p.account));
+        const accId=acc?acc.id:0;
+        d.payments.push({amount:p.amount,date:p.date,note:p.note||'',accountId:accId});
+        d.balance=Math.max(0,d.balance-(p.capital!=null?p.capital:p.amount));
+        const c=findCatFor(d.name),eid=nid();
+        D.expenses.push({id:eid,desc:d.name+(d.entity?' – '+d.entity:''),
+          catId:c!==null?c:catId('Deudas'),amount:p.amount,accountId:accId,date:p.date});
+        if(p.month){
+          if(!D.paidStatus[p.month])D.paidStatus[p.month]={fixed:[],debts:[]};
+          const ps=D.paidStatus[p.month];
+          if(!ps.debts)ps.debts=[];
+          if(!ps.debts.some(x=>x&&x.id===d.id))ps.debts.push({id:d.id,amount:p.amount,accountId:accId,expenseId:eid});
+        }
+        payN++;
+      });
+      // Fija el saldo de una cuenta al valor real.
+      Object.keys(a.setBalances||{}).forEach(name=>{
+        const acc=D.accounts.find(x=>norm(x.name)===norm(name));if(!acc)return;
+        acc.balance=a.setBalances[name];balN++;
+      });
       D._datos=b.id;
       if(added)said.push(added===1?'Se restauró 1 gasto.':'Se restauraron '+added+' gastos.');
       if(moved)said.push(moved===1?'Se reorganizó 1 gasto.':'Se reorganizaron '+moved+' gastos.');
+      if(debtsN)said.push(debtsN===1?'Se actualizó 1 deuda.':'Se actualizaron '+debtsN+' deudas.');
+      if(payN)said.push(payN===1?'Se registró 1 pago de cuota.':'Se registraron '+payN+' pagos de cuota.');
+      if(rmN)said.push(rmN===1?'Se quitó 1 gasto fijo.':'Se quitaron '+rmN+' gastos fijos.');
+      if(balN)said.push(balN===1?'Se actualizó 1 saldo.':'Se actualizaron '+balN+' saldos.');
     }
   }catch(e){}
-  if(said.length){render();remSay(said.join(' '))}
+  if(said.length){sv();render();remSay(said.join(' '))}
 }
 function enableReminders(){
   Notification.requestPermission().then(p=>{
