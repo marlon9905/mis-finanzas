@@ -390,7 +390,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
     <div class="bk-msg" id="bkMsg"></div>
     <textarea class="bk-text" id="bkText" readonly hidden></textarea>
   </div>
-  <p class="app-ver">Versión 15</p>
+  <p class="app-ver">Versión 16</p>
 </div>
 
 <nav class="bnav">
@@ -698,6 +698,10 @@ function renderFijos(){
     const nextSch=d.schedule.find(x=>x.month>=month);
     const amt=sch?sch.amount:(d.monthlyTarget||0);
     const displayAmt=amt>0?amt:(nextSch?nextSch.amount:0);
+    // Un pago agendado para dentro de varios meses (p. ej. el impuesto de la moto) no aparece todavía.
+    const [yy,mm]=month.split('-').map(Number);
+    const nextMonth=mm===12?(yy+1)+'-01':yy+'-'+String(mm+1).padStart(2,'0');
+    if(!(amt>0)&&nextSch&&nextSch.month>nextMonth)return;
     if(displayAmt>0||d.balance>0){
       const rec=ps.debts.find(x=>x.id===d.id);
       const isThisMonth=amt>0;
