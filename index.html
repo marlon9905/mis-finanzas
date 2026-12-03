@@ -390,7 +390,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
     <div class="bk-msg" id="bkMsg"></div>
     <textarea class="bk-text" id="bkText" readonly hidden></textarea>
   </div>
-  <p class="app-ver">Versión 8</p>
+  <p class="app-ver">Versión 9</p>
 </div>
 
 <nav class="bnav">
@@ -809,11 +809,21 @@ function confirmPayFijo(e,type,id){
   const srcName=src?src.name:'';
   const catId=findCatFor(srcName);
   const expId=nid();
+  const today=new Date();const dd=String(today.getDate()).padStart(2,'0');const mm=String(today.getMonth()+1).padStart(2,'0');
+  const fecha=today.getFullYear()+'-'+mm+'-'+dd;
   if(catId!==null){
-    const today=new Date();const dd=String(today.getDate()).padStart(2,'0');const mm=String(today.getMonth()+1).padStart(2,'0');
-    D.expenses.push({id:expId,desc:srcName+(src&&src.entity?' – '+src.entity:''),catId,amount:amt,accountId:accId,date:today.getFullYear()+'-'+mm+'-'+dd});
+    D.expenses.push({id:expId,desc:srcName+(src&&src.entity?' – '+src.entity:''),catId,amount:amt,accountId:accId,date:fecha});
   }
-  ps[type].push({id,amount:amt,accountId:accId,expenseId:catId!==null?expId:null});
+  const rec={id,amount:amt,accountId:accId,expenseId:catId!==null?expId:null};
+  // Pagar una deuda desde aquí también baja su saldo en la pestaña Deudas.
+  if(type==='debts'&&src){
+    if(!src.payments)src.payments=[];
+    const before=src.balance;
+    src.balance=Math.max(0,before-amt);
+    rec.debtDown=before-src.balance;
+    src.payments.push({amount:amt,date:fecha,note:'Cuota '+fmo(month),accountId:accId,psMonth:month});
+  }
+  ps[type].push(rec);
   const acc=D.accounts.find(a=>a.id===accId);
   if(acc)acc.balance-=amt;
   closeM();sv();render();
@@ -828,6 +838,17 @@ function undoFijo(type,id){
   const acc=D.accounts.find(a=>a.id===rec.accountId);
   if(acc)acc.balance+=rec.amount;
   if(rec.expenseId){D.expenses=D.expenses.filter(e=>e.id!==rec.expenseId)}
+  // Deshacer el pago de una deuda devuelve el saldo y borra el abono.
+  if(type==='debts'){
+    const d=D.debts.find(x=>x.id===rec.id);
+    if(d){
+      if(rec.debtDown)d.balance+=rec.debtDown;
+      if(d.payments){
+        const pi=d.payments.findIndex(p=>p.psMonth===month&&p.amount===rec.amount);
+        if(pi>=0)d.payments.splice(pi,1);
+      }
+    }
+  }
   ps[type].splice(idx,1);
   sv();render();
 }
@@ -1088,6 +1109,8 @@ function modal(type,id){
   if(type==='debtPay'){
     const d=D.debts.find(x=>x.id===id);if(!d)return;
     const sch=d.schedule.find(s=>s.month>=cm());
+    const psNow=D.paidStatus[cm()];
+    const yaPagada=!!(psNow&&psNow.debts&&psNow.debts.some(x=>x&&x.id===id));
     m.innerHTML=`<h3>Abonar a ${esc(d.name)}</h3>
       <div style="font-size:14px;color:var(--fg2);margin-bottom:14px">Saldo: <span class="m" style="font-weight:700;color:var(--red)">${f$(d.balance)}</span>${sch?' · Cuota: '+f$(sch.amount):d.monthlyTarget?' · Mensual: '+f$(d.monthlyTarget):''}</div>
       <form onsubmit="payDebt(event,${id})">
@@ -1095,6 +1118,7 @@ function modal(type,id){
         <div class="fg"><label>Cuenta</label><select id="f2">${accOpts}</select></div>
         <div class="fg"><label>Fecha</label><input id="f3" type="date" value="${td()}" required></div>
         <div class="fg"><label>Nota</label><input id="f4" placeholder="Cuota diciembre"></div>
+        <label class="fg" style="display:flex;align-items:center;gap:9px;font-size:14px;color:var(--fg2);cursor:pointer"><input id="f5" type="checkbox" ${yaPagada?'':'checked'} style="width:19px;height:19px;flex:none;accent-color:var(--green)">Marcar la cuota de este mes como pagada</label>
         <div class="m-actions"><button type="button" class="btn btn-ghost" onclick="closeM()">Cancelar</button><button type="submit" class="btn">Registrar</button></div>
       </form>`;
   } else if(type==='editDebt'){
@@ -1188,11 +1212,24 @@ function addDebt(e){
 }
 function payDebt(e,id){
   e.preventDefault();const d=D.debts.find(x=>x.id===id);if(!d)return;
-  const amt=gn('f1'),accId=gn('f2');
-  d.payments.push({amount:amt,date:g('f3'),note:g('f4'),accountId:accId});
-  d.balance=Math.max(0,d.balance-amt);
+  const amt=gn('f1'),accId=gn('f2'),fecha=g('f3');
+  if(amt<=0)return;
+  const chk=document.getElementById('f5');
+  const cuota=!!(chk&&chk.checked);
+  const month=cm();
+  if(!d.payments)d.payments=[];
+  const before=d.balance;
+  d.balance=Math.max(0,before-amt);
+  // El abono también queda como gasto del mes y, si marcas la casilla, como cuota pagada.
+  const catId=findCatFor(d.name),expId=nid();
+  if(catId!==null)D.expenses.push({id:expId,desc:d.name+(d.entity?' – '+d.entity:''),catId,amount:amt,accountId:accId,date:fecha});
+  d.payments.push({amount:amt,date:fecha,note:g('f4'),accountId:accId,psMonth:cuota?month:null});
   const acc=D.accounts.find(a=>a.id===accId);if(acc)acc.balance-=amt;
-  closeM();render();
+  if(cuota){
+    const ps=ensurePS();
+    if(!ps.debts.some(x=>x&&x.id===id))ps.debts.push({id,amount:amt,accountId:accId,expenseId:catId!==null?expId:null,debtDown:before-d.balance});
+  }
+  closeM();sv();render();
 }
 
 function saveDebt(e,id){
@@ -1412,6 +1449,11 @@ async function fetchAjustes(){
         }
         debtsN++;
       });
+      // Quita una deuda repetida por nombre.
+      (a.removeDebts||[]).forEach(name=>{
+        const i=D.debts.findIndex(x=>norm(x.name)===norm(name));
+        if(i>=0){D.debts.splice(i,1);rmN++}
+      });
       // Quita un gasto fijo por nombre (p. ej. cuando pasa a ser deuda).
       (a.removeFixed||[]).forEach(name=>{
         const i=D.fixedExpenses.findIndex(f=>norm(f.name)===norm(name));
@@ -1433,7 +1475,7 @@ async function fetchAjustes(){
           if(!D.paidStatus[p.month])D.paidStatus[p.month]={fixed:[],debts:[]};
           const ps=D.paidStatus[p.month];
           if(!ps.debts)ps.debts=[];
-          if(!ps.debts.some(x=>x&&x.id===d.id))ps.debts.push({id:d.id,amount:p.amount,accountId:accId,expenseId:eid});
+          if(!ps.debts.some(x=>x&&x.id===d.id))ps.debts.push({id:d.id,amount:p.amount,accountId:accId,expenseId:eid,debtDown:p.capital!=null?p.capital:p.amount});
         }
         payN++;
       });
@@ -1447,7 +1489,7 @@ async function fetchAjustes(){
       if(moved)said.push(moved===1?'Se reorganizó 1 gasto.':'Se reorganizaron '+moved+' gastos.');
       if(debtsN)said.push(debtsN===1?'Se actualizó 1 deuda.':'Se actualizaron '+debtsN+' deudas.');
       if(payN)said.push(payN===1?'Se registró 1 pago de cuota.':'Se registraron '+payN+' pagos de cuota.');
-      if(rmN)said.push(rmN===1?'Se quitó 1 gasto fijo.':'Se quitaron '+rmN+' gastos fijos.');
+      if(rmN)said.push(rmN===1?'Se quitó 1 registro repetido.':'Se quitaron '+rmN+' registros repetidos.');
       if(balN)said.push(balN===1?'Se actualizó 1 saldo.':'Se actualizaron '+balN+' saldos.');
     }
   }catch(e){}
