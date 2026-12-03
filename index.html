@@ -390,7 +390,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
     <div class="bk-msg" id="bkMsg"></div>
     <textarea class="bk-text" id="bkText" readonly hidden></textarea>
   </div>
-  <p class="app-ver">Versión 11</p>
+  <p class="app-ver">Versión 12</p>
 </div>
 
 <nav class="bnav">
@@ -1412,7 +1412,17 @@ async function fetchAjustes(){
   try{
     const b=await openBox('datos.enc.json','_datos');
     if(b){
-      const a=b.body;let added=0,moved=0;
+      // El archivo puede traer varios envíos; solo se aplican los que el teléfono no ha recibido.
+      const prev=D._datos||0;
+      const a=b.body.batches?{}:b.body;
+      (b.body.batches||[]).filter(x=>x.id>prev).sort((x,y)=>x.id-y.id).forEach(x=>{
+        Object.keys(x.body||{}).forEach(k=>{
+          const v=x.body[k];
+          if(Array.isArray(v))a[k]=(a[k]||[]).concat(v);
+          else if(v&&typeof v==='object')a[k]=Object.assign(a[k]||{},v);
+        });
+      });
+      let added=0,moved=0;
       const catId=name=>{
         let c=D.categories.find(x=>norm(x.name)===norm(name));
         if(!c){c={id:nid(),name:name,budget:0};D.categories.push(c)}
