@@ -1,0 +1,43 @@
+name: Aviso de movimientos
+
+# Cada vez que llegan movimientos nuevos del banco (o una corrección) al archivo cifrado,
+# se le avisa al iPhone. El aviso no lleva datos: el teléfono los lee y descifra él mismo.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'datos.enc.json'
+
+permissions:
+  contents: read
+
+jobs:
+  enviar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # El teléfono lee el archivo desde GitHub Pages; se espera a que la versión nueva esté publicada.
+      - name: Esperar a que GitHub Pages publique el archivo
+        run: |
+          want=$(node -p "require('./datos.enc.json').id")
+          for i in $(seq 1 40); do
+            got=$(curl -s "https://marlon9905.github.io/mis-finanzas/datos.enc.json?t=$RANDOM" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{console.log(JSON.parse(s).id)}catch(e){console.log(0)}})")
+            if [ "$got" = "$want" ]; then echo "Publicado (envío $want)"; exit 0; fi
+            sleep 6
+          done
+          echo "GitHub Pages tardó más de 4 minutos; se avisa igual."
+      - name: Instalar web-push
+        run: npm install --no-save --no-audit --no-fund web-push@3.6.7
+        working-directory: .github/push
+      - name: Enviar aviso
+        run: node send.mjs
+        working-directory: .github/push
+        env:
+          AVISO: datos
+          VAPID_SUBJECT: https://marlon9905.github.io/mis-finanzas/
+          VAPID_PUBLIC_KEY: BIvPXUL521NAxRSurqY1e1du06bgrncTOgJ3NcggjCqHXuRKCcocFeYy3bp8XlgMYvH9BJRwVmWq63m6rdwX5tQ
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}

@@ -1,6 +1,6 @@
 // Mis Finanzas: guarda la app en el iPhone para que abra sin internet.
 // Sube VERSION cada vez que cambies archivos para que el teléfono tome la nueva versión.
-const VERSION = 'v12';
+const VERSION = 'v13';
 importScripts('reminders.js');
 
 const SHELL = 'finanzas-shell-' + VERSION;
@@ -52,14 +52,54 @@ self.addEventListener('fetch', e => {
 
 // Aviso diario: el servidor solo manda un "toque" vacío; el mensaje se arma aquí
 // con el resumen que la app dejó guardado en el teléfono.
+// Si el toque dice {"t":"datos"}, llegaron movimientos nuevos del banco: el mensaje se arma
+// descifrando aquí datos.enc.json con la llave del propio teléfono. Nada viaja en claro.
 self.addEventListener('push', e => {
-  e.waitUntil(
-    remLoad().then(snap => {
-      const b = remBrief(snap, new Date());
-      return self.registration.showNotification(b.title, { body: b.body, icon: 'icons/icon-192.png', tag: 'finanzas-diario' });
-    })
-  );
+  let msg = {};
+  try { msg = e.data ? e.data.json() : {}; } catch (err) {}
+  e.waitUntil(msg.t === 'datos' ? avisoDatos() : avisoDiario());
 });
+
+function mostrar(title, body, tag) {
+  return self.registration.showNotification(title, { body, icon: 'icons/icon-192.png', tag });
+}
+
+function avisoDiario() {
+  return remLoad().then(snap => {
+    const b = remBrief(snap, new Date());
+    return mostrar(b.title, b.body, 'finanzas-diario');
+  });
+}
+
+async function avisoDatos() {
+  try {
+    const sub = await self.registration.pushManager.getSubscription();
+    const auth = sub && sub.toJSON().keys.auth;
+    const box = await (await fetch('datos.enc.json', { cache: 'no-cache' })).json();
+    const bytes = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
+    const key = await crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', new TextEncoder().encode(auth)), 'AES-GCM', false, ['decrypt']);
+    const plain = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(box.iv) }, key, bytes(box.data))));
+    const cache = await caches.open(REM_CACHE);
+    const hit = await cache.match('aviso-datos.json');
+    const last = hit ? (await hit.json()).id : 0;
+    await cache.put('aviso-datos.json', new Response(JSON.stringify({ id: box.id })));
+    const movs = (plain.batches || []).filter(b => b.id > last).flatMap(b => (b.body && b.body.movements) || []);
+    if (!movs.length) return mostrar('Mis Finanzas', 'Tus datos se actualizaron. Abre la app para verlos.', 'finanzas-datos');
+
+    const ing = movs.filter(m => m.kind === 'ingreso');
+    const linea = m => m.kind === 'ingreso' ? remMoney(m.amount) + ' de ' + m.desc
+      : m.kind === 'transfer' ? remMoney(m.amount) + ' a ' + m.to
+      : (m.desc || 'Gasto') + ' ' + remMoney(m.amount);
+    const title = ing.length === 1 && movs.length === 1 ? 'Te entró ' + remMoney(ing[0].amount)
+      : ing.length ? 'Te entró plata y hay ' + movs.length + ' movimientos'
+      : movs.length === 1 ? 'Movimiento nuevo en tu banco'
+      : movs.length + ' movimientos nuevos en tu banco';
+    const lista = movs.slice(0, 3).map(linea).join(' · ') + (movs.length > 3 ? ' y ' + (movs.length - 3) + ' más' : '');
+    return mostrar(title, lista + '. Abre la app para registrarlos.', 'finanzas-datos');
+  } catch (err) {
+    return mostrar('Mis Finanzas', 'Hay movimientos nuevos. Abre la app para registrarlos.', 'finanzas-datos');
+  }
+}
 
 self.addEventListener('notificationclick', e => {
   e.notification.close();

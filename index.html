@@ -390,7 +390,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
     <div class="bk-msg" id="bkMsg"></div>
     <textarea class="bk-text" id="bkText" readonly hidden></textarea>
   </div>
-  <p class="app-ver">Versión 12</p>
+  <p class="app-ver">Versión 13</p>
 </div>
 
 <nav class="bnav">
@@ -811,10 +811,17 @@ function confirmPayFijo(e,type,id){
   const expId=nid();
   const today=new Date();const dd=String(today.getDate()).padStart(2,'0');const mm=String(today.getMonth()+1).padStart(2,'0');
   const fecha=today.getFullYear()+'-'+mm+'-'+dd;
-  if(catId!==null){
-    D.expenses.push({id:expId,desc:srcName+(src&&src.entity?' – '+src.entity:''),catId,amount:amt,accountId:accId,date:fecha});
+  const desc=srcName+(src&&src.entity?' – '+src.entity:'');
+  // Si el correo del banco ya trajo este pago, se usa ese gasto en vez de repetirlo.
+  const fromMail=mailMatch(D.expenses,amt,accId,fecha);
+  let rec;
+  if(fromMail){
+    fromMail.linked=true;fromMail.desc=desc;if(catId!==null)fromMail.catId=catId;
+    rec={id,amount:amt,accountId:accId,expenseId:fromMail.id,mailLinked:true};
+  }else{
+    if(catId!==null)D.expenses.push({id:expId,desc,catId,amount:amt,accountId:accId,date:fecha});
+    rec={id,amount:amt,accountId:accId,expenseId:catId!==null?expId:null};
   }
-  const rec={id,amount:amt,accountId:accId,expenseId:catId!==null?expId:null};
   // Pagar una deuda desde aquí también baja su saldo en la pestaña Deudas.
   if(type==='debts'&&src){
     if(!src.payments)src.payments=[];
@@ -825,8 +832,14 @@ function confirmPayFijo(e,type,id){
   }
   ps[type].push(rec);
   const acc=D.accounts.find(a=>a.id===accId);
-  if(acc)acc.balance-=amt;
+  if(acc&&!rec.mailLinked)acc.balance-=amt;
   closeM();sv();render();
+}
+
+// Busca un movimiento que llegó por correo y que todavía no está enlazado a un registro tuyo.
+function mailMatch(list,amt,accId,date){
+  const t=new Date(date).getTime();
+  return list.find(x=>x.mail&&!x.linked&&x.amount===amt&&x.accountId===accId&&Math.abs(new Date(x.date).getTime()-t)<=3*864e5);
 }
 
 function undoFijo(type,id){
@@ -835,9 +848,14 @@ function undoFijo(type,id){
   const idx=ps[type].findIndex(x=>x.id===id);
   if(idx<0)return;
   const rec=ps[type][idx];
-  const acc=D.accounts.find(a=>a.id===rec.accountId);
-  if(acc)acc.balance+=rec.amount;
-  if(rec.expenseId){D.expenses=D.expenses.filter(e=>e.id!==rec.expenseId)}
+  if(rec.mailLinked){
+    // El gasto vino del banco y es real: se conserva, solo deja de contar como esta cuota.
+    const ex=D.expenses.find(e=>e.id===rec.expenseId);if(ex)ex.linked=false;
+  }else{
+    const acc=D.accounts.find(a=>a.id===rec.accountId);
+    if(acc)acc.balance+=rec.amount;
+    if(rec.expenseId){D.expenses=D.expenses.filter(e=>e.id!==rec.expenseId)}
+  }
   // Deshacer el pago de una deuda devuelve el saldo y borra el abono.
   if(type==='debts'){
     const d=D.debts.find(x=>x.id===rec.id);
@@ -1194,14 +1212,24 @@ function closeM(){document.getElementById('ov').classList.remove('on')}
 function addAccount(e){e.preventDefault();D.accounts.push({id:nid(),name:g('f1'),balance:gn('f2')});closeM();render()}
 function addIncome(e){
   e.preventDefault();const amt=gn('f2'),accId=gn('f3');
-  D.incomes.push({id:nid(),source:g('f1'),amount:amt,date:g('f4'),accountId:accId});
-  const acc=D.accounts.find(a=>a.id===accId);if(acc)acc.balance+=amt;
+  // Si el ingreso ya llegó por correo, solo se le pone tu nombre; no se suma dos veces.
+  const m=mailMatch(D.incomes,amt,accId,g('f4'));
+  if(m){m.linked=true;m.source=g('f1')||m.source}
+  else{
+    D.incomes.push({id:nid(),source:g('f1'),amount:amt,date:g('f4'),accountId:accId});
+    const acc=D.accounts.find(a=>a.id===accId);if(acc)acc.balance+=amt;
+  }
   closeM();render();
 }
 function addExpense(e){
   e.preventDefault();const amt=gn('f3'),accId=gn('f4');
-  D.expenses.push({id:nid(),desc:g('f1'),catId:gn('f2'),amount:amt,accountId:accId,date:g('f5')});
-  const acc=D.accounts.find(a=>a.id===accId);if(acc)acc.balance-=amt;
+  // Si el gasto ya llegó por correo, se corrige ese en vez de crear otro.
+  const m=mailMatch(D.expenses,amt,accId,g('f5'));
+  if(m){m.linked=true;m.desc=g('f1')||m.desc;m.catId=gn('f2')||m.catId}
+  else{
+    D.expenses.push({id:nid(),desc:g('f1'),catId:gn('f2'),amount:amt,accountId:accId,date:g('f5')});
+    const acc=D.accounts.find(a=>a.id===accId);if(acc)acc.balance-=amt;
+  }
   closeM();render();
 }
 function addCat(e){e.preventDefault();D.categories.push({id:nid(),name:g('f1'),budget:gn('f2')||0});closeM();render()}
@@ -1221,13 +1249,19 @@ function payDebt(e,id){
   const before=d.balance;
   d.balance=Math.max(0,before-amt);
   // El abono también queda como gasto del mes y, si marcas la casilla, como cuota pagada.
-  const catId=findCatFor(d.name),expId=nid();
-  if(catId!==null)D.expenses.push({id:expId,desc:d.name+(d.entity?' – '+d.entity:''),catId,amount:amt,accountId:accId,date:fecha});
+  const catId=findCatFor(d.name),desc=d.name+(d.entity?' – '+d.entity:'');
+  // Si el banco ya avisó este pago por correo, se usa ese gasto y no se descuenta otra vez.
+  const fromMail=mailMatch(D.expenses,amt,accId,fecha);
+  let expId=null;
+  if(fromMail){fromMail.linked=true;fromMail.desc=desc;if(catId!==null)fromMail.catId=catId;expId=fromMail.id}
+  else{
+    if(catId!==null){expId=nid();D.expenses.push({id:expId,desc,catId,amount:amt,accountId:accId,date:fecha})}
+    const acc=D.accounts.find(a=>a.id===accId);if(acc)acc.balance-=amt;
+  }
   d.payments.push({amount:amt,date:fecha,note:g('f4'),accountId:accId,psMonth:cuota?month:null});
-  const acc=D.accounts.find(a=>a.id===accId);if(acc)acc.balance-=amt;
   if(cuota){
     const ps=ensurePS();
-    if(!ps.debts.some(x=>x&&x.id===id))ps.debts.push({id,amount:amt,accountId:accId,expenseId:catId!==null?expId:null,debtDown:before-d.balance});
+    if(!ps.debts.some(x=>x&&x.id===id))ps.debts.push({id,amount:amt,accountId:accId,expenseId:expId,debtDown:before-d.balance,mailLinked:!!fromMail});
   }
   closeM();sv();render();
 }
@@ -1413,16 +1447,15 @@ async function fetchAjustes(){
     const b=await openBox('datos.enc.json','_datos');
     if(b){
       // El archivo puede traer varios envíos; solo se aplican los que el teléfono no ha recibido.
+      // Se aplican uno por uno y en orden, para que un saldo fijado no pise un movimiento posterior.
       const prev=D._datos||0;
-      const a=b.body.batches?{}:b.body;
-      (b.body.batches||[]).filter(x=>x.id>prev).sort((x,y)=>x.id-y.id).forEach(x=>{
-        Object.keys(x.body||{}).forEach(k=>{
-          const v=x.body[k];
-          if(Array.isArray(v))a[k]=(a[k]||[]).concat(v);
-          else if(v&&typeof v==='object')a[k]=Object.assign(a[k]||{},v);
-        });
-      });
-      let added=0,moved=0;
+      const bodies=b.body.batches
+        ?b.body.batches.filter(x=>x.id>prev).sort((x,y)=>x.id-y.id).map(x=>x.body||{})
+        :[b.body];
+      let added=0,moved=0,debtsN=0,rmN=0,payN=0,balN=0,undoN=0,movN=0,linkN=0;const ingTxt=[];
+      const near=(x,y)=>Math.abs(new Date(x).getTime()-new Date(y).getTime())<=3*864e5;
+      if(!D._mailKeys)D._mailKeys=[];
+      for(const a of bodies){
       const catId=name=>{
         let c=D.categories.find(x=>norm(x.name)===norm(name));
         if(!c){c={id:nid(),name:name,budget:0};D.categories.push(c)}
@@ -1440,7 +1473,6 @@ async function fetchAjustes(){
         const x=D.expenses.find(e=>e.id===r.id&&norm(e.desc)===norm(r.desc));if(!x)return;
         const id=catId(r.cat);if(x.catId!==id){x.catId=id;moved++}
       });
-      let debtsN=0,rmN=0,payN=0,balN=0;
       // Crea o actualiza una deuda, buscándola por nombre.
       (a.upsertDebts||[]).forEach(r=>{
         let d=D.debts.find(x=>norm(x.name)===norm(r.name));
@@ -1500,7 +1532,6 @@ async function fetchAjustes(){
         payN++;
       });
       // Deshace una cuota marcada por error (igual que el botón Deshacer).
-      let undoN=0;
       (a.unmarkPaid||[]).forEach(u=>{
         const type=u.type==='fixed'?'fixed':'debts';
         const list=type==='fixed'?D.fixedExpenses:D.debts;
@@ -1516,13 +1547,65 @@ async function fetchAjustes(){
         }
         ps[type].splice(i,1);undoN++;
       });
-      if(undoN)said.push(undoN===1?'Se quitó 1 pago repetido.':'Se quitaron '+undoN+' pagos repetidos.');
+      // Movimientos leídos de los correos del banco. Cada uno trae una llave para no aplicarse dos veces,
+      // y si ya lo habías registrado a mano solo se enlaza.
+      (a.movements||[]).forEach(m=>{
+        if(!m||!m.k||D._mailKeys.includes(m.k))return;
+        const acc=D.accounts.find(x=>norm(x.name)===norm(m.account));
+        if(!acc)return;
+        D._mailKeys.push(m.k);
+        if(m.kind==='ingreso'){
+          const dup=D.incomes.find(i=>!i.mail&&i.amount===m.amount&&i.accountId===acc.id&&near(i.date,m.date));
+          if(dup){dup.mail=m.k;dup.linked=true;linkN++;return}
+          D.incomes.push({id:nid(),source:m.desc,amount:m.amount,date:m.date,accountId:acc.id,mail:m.k});
+          acc.balance+=m.amount;movN++;ingTxt.push(f$(m.amount)+' de '+m.desc);return;
+        }
+        if(m.kind==='transfer'){
+          const to=D.accounts.find(x=>norm(x.name)===norm(m.to));if(!to)return;
+          const dup=D.transfers.find(t=>!t.mail&&t.amount===m.amount&&t.fromId===acc.id&&t.toId===to.id&&near(t.date,m.date));
+          if(dup){dup.mail=m.k;dup.linked=true;linkN++;return}
+          acc.balance-=m.amount;to.balance+=m.amount;
+          D.transfers.push({id:nid(),fromId:acc.id,toId:to.id,amount:m.amount,date:m.date,mail:m.k});
+          movN++;return;
+        }
+        // Gasto o pago.
+        const dup=D.expenses.find(x=>!x.mail&&x.amount===m.amount&&x.accountId===acc.id&&near(x.date,m.date));
+        if(dup){dup.mail=m.k;dup.linked=true;linkN++;return}
+        let src=null,type=null;
+        if(m.pays){type=m.pays.type==='fixed'?'fixed':'debts';src=(type==='fixed'?D.fixedExpenses:D.debts).find(x=>norm(x.name)===norm(m.pays.name))||null}
+        const fc=src?findCatFor(src.name):null;
+        const eid=nid();
+        D.expenses.push({id:eid,desc:src?src.name+(src.entity?' – '+src.entity:''):m.desc,catId:fc!==null?fc:catId(m.cat||'Otros'),
+          amount:m.amount,accountId:acc.id,date:m.date,mail:m.k,linked:!!src});
+        acc.balance-=m.amount;movN++;
+        if(!src)return;
+        const mo=m.month||(type==='fixed'?m.date.slice(0,7):null);
+        let down=0;
+        if(type==='debts'){
+          if(!src.payments)src.payments=[];
+          const before=src.balance;
+          src.balance=Math.max(0,before-(m.capital!=null?m.capital:m.amount));
+          down=before-src.balance;
+          src.payments.push({amount:m.amount,date:m.date,note:m.note||'Registrado desde el correo',accountId:acc.id,psMonth:mo});
+        }
+        if(mo){
+          if(!D.paidStatus[mo])D.paidStatus[mo]={fixed:[],debts:[]};
+          const ps=D.paidStatus[mo];if(!ps[type])ps[type]=[];
+          if(!ps[type].some(x=>x&&x.id===src.id))ps[type].push({id:src.id,amount:m.amount,accountId:acc.id,expenseId:eid,debtDown:down||undefined,mailLinked:true});
+        }
+      });
       // Fija el saldo de una cuenta al valor real.
       Object.keys(a.setBalances||{}).forEach(name=>{
         const acc=D.accounts.find(x=>norm(x.name)===norm(name));if(!acc)return;
         acc.balance=a.setBalances[name];balN++;
       });
+      }
+      if(D._mailKeys.length>600)D._mailKeys=D._mailKeys.slice(-600);
       D._datos=b.id;
+      if(ingTxt.length)said.push('Te entró '+ingTxt.join(' y ')+'.');
+      if(movN-ingTxt.length>0)said.push((movN-ingTxt.length)===1?'Se registró 1 movimiento del banco.':'Se registraron '+(movN-ingTxt.length)+' movimientos del banco.');
+      if(linkN)said.push(linkN===1?'1 movimiento ya lo tenías registrado.':linkN+' movimientos ya los tenías registrados.');
+      if(undoN)said.push(undoN===1?'Se quitó 1 pago repetido.':'Se quitaron '+undoN+' pagos repetidos.');
       if(added)said.push(added===1?'Se restauró 1 gasto.':'Se restauraron '+added+' gastos.');
       if(moved)said.push(moved===1?'Se reorganizó 1 gasto.':'Se reorganizaron '+moved+' gastos.');
       if(debtsN)said.push(debtsN===1?'Se actualizó 1 deuda.':'Se actualizaron '+debtsN+' deudas.');

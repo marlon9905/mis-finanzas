@@ -25,7 +25,9 @@ try {
 
 try {
   webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY.trim());
-  const res = await webpush.sendNotification(subscription, null, { TTL: 6 * 60 * 60, urgency: 'high' });
+  // AVISO=datos le dice al teléfono que hay movimientos nuevos; el contenido lo lee él mismo, cifrado.
+  const payload = process.env.AVISO ? JSON.stringify({ t: process.env.AVISO }) : null;
+  const res = await webpush.sendNotification(subscription, payload, { TTL: 6 * 60 * 60, urgency: 'high' });
   console.log('Aviso enviado. Respuesta del servicio de avisos: ' + res.statusCode);
 } catch (err) {
   if (err.statusCode === 404 || err.statusCode === 410) {
