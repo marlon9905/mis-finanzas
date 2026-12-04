@@ -139,6 +139,16 @@ function vozFecha(n, today) {
   return d.toISOString().slice(0, 10);
 }
 
+// El dictado de Apple no conoce "Nequi": escribe "X", "Nike", "Neki"... Se corrige para que veas lo que dijiste.
+function vozCorregir(text, accounts) {
+  let t = String(text || '');
+  if ((accounts || []).some(a => /nequi/i.test(a.name)))
+    t = t.replace(/(^|[\s,.¿¡])(?:nequis|nekis?|nikes?|neky|nequí)(?=$|[\s,.?!])/gi, '$1Nequi')
+      // "X" solo cuando va como cuenta: "desde mi X", "a X", "con X" (no en "2 x 10 mil").
+      .replace(/\b(mi|de|desde|del|a|al|para|con|por|en)\s+(?:x|equis)(?=$|[\s,.?!])/gi, '$1 Nequi');
+  return t;
+}
+
 // ctx: { accounts, categories, expenses, defaultAccId, today: 'YYYY-MM-DD' }
 function parseVoz(text, ctx) {
   const raw = String(text || '').trim();
@@ -231,4 +241,4 @@ function parseVoz(text, ctx) {
   return res;
 }
 
-if (typeof module !== 'undefined') module.exports = { parseVoz, vozMontos };
+if (typeof module !== 'undefined') module.exports = { parseVoz, vozMontos, vozCorregir };

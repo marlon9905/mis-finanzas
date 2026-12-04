@@ -569,7 +569,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
     <div class="bk-msg" id="bkMsg"></div>
     <textarea class="bk-text" id="bkText" readonly hidden></textarea>
   </div>
-  <p class="app-ver">Versión 22</p>
+  <p class="app-ver">Versión 23</p>
 </div>
 
 <button class="fab" onclick="modal('add')" aria-label="Agregar"><svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
@@ -2213,28 +2213,43 @@ function vozAbrir(){
 function vozEjemplo(b){const t=document.getElementById('vozTxt');t.value=b.textContent;t.focus()}
 function vozEscuchar(){
   const SR=vozSR(),txt=document.getElementById('vozTxt'),est=document.getElementById('vozEstado'),btn=document.getElementById('vozMic');
+  if(!txt)return;
   if(_vozRec){try{_vozRec.stop()}catch(e){}return}
   const teclado=m=>{est.innerHTML=(m?m+' ':'')+'Toca el cuadro y usa el <b>micrófono 🎤 del teclado</b>.';btn.classList.remove('on');txt.focus()};
   if(!SR)return teclado('');
-  try{
-    // Se reutiliza el mismo reconocedor mientras la app esté abierta: así el iPhone pide el permiso una sola vez.
-    if(!window._vozObj){window._vozObj=new SR();_vozObj.lang='es-CO';_vozObj.interimResults=true;_vozObj.continuous=false;_vozObj.maxAlternatives=1}
-    const r=_vozObj;
-    r.onresult=e=>{let t='';for(let i=0;i<e.results.length;i++)t+=e.results[i][0].transcript;txt.value=t};
+  const nuevo=()=>{const r=new SR();r.lang='es-CO';r.interimResults=true;r.continuous=false;r.maxAlternatives=1;return r};
+  // Se reutiliza el mismo reconocedor mientras la app esté abierta: así el iPhone pide el permiso una sola vez.
+  let r=window._vozObj||(window._vozObj=nuevo());
+  let oyo=false;
+  const conectar=r=>{
+    r.onstart=r.onaudiostart=()=>{oyo=true};
+    r.onresult=e=>{oyo=true;let t='';for(let i=0;i<e.results.length;i++)t+=e.results[i][0].transcript;txt.value=vozCorregir(t,D.accounts)};
     r.onerror=e=>{
+      if(_vozRec!==r)return;
       _vozRec=null;btn.classList.remove('on');
       if(e.error==='no-speech')est.textContent='No te escuché. Toca el micrófono e intenta otra vez.';
-      else if(e.error!=='aborted')teclado('Aquí el iPhone no deja usar el micrófono directo.');
+      else if(e.error==='not-allowed'||e.error==='service-not-allowed')teclado('No me diste permiso del micrófono.');
+      else if(e.error!=='aborted'){window._vozObj=null;teclado('No pude usar el micrófono.')}
     };
-    r.onend=()=>{const seguia=!!_vozRec;_vozRec=null;btn.classList.remove('on');if(seguia&&txt.value.trim())vozEntender()};
-    r.start();_vozRec=r;btn.classList.add('on');
-    est.textContent='Te escucho… cuando termines, toca de nuevo o espera.';
-  }catch(err){teclado('')}
+    r.onend=()=>{if(_vozRec!==r)return;_vozRec=null;btn.classList.remove('on');if(txt.value.trim())vozEntender();else est.textContent='No te escuché. Toca el micrófono e intenta otra vez.'};
+  };
+  conectar(r);
+  try{r.start()}
+  catch(err){
+    // Si el reconocedor anterior quedó trabado, se crea uno nuevo en el mismo toque.
+    try{r.abort()}catch(e){}
+    try{r=window._vozObj=nuevo();conectar(r);r.start()}catch(e2){window._vozObj=null;return teclado('')}
+  }
+  _vozRec=r;btn.classList.add('on');
+  est.textContent='Te escucho… cuando termines, toca de nuevo o espera.';
+  // Si en 6 segundos el micrófono no arrancó, se avisa en vez de quedarse esperando.
+  setTimeout(()=>{if(_vozRec===r&&!oyo&&!txt.value.trim()){vozCancelar();window._vozObj=null;teclado('El micrófono no arrancó.')}},6000);
 }
+function vozRepetir(){modal('voz');vozEscuchar()}
 function vozCancelar(){if(_vozRec){const r=_vozRec;_vozRec=null;try{r.abort()}catch(e){}}}
 function vozEntender(ev){
   if(ev)ev.preventDefault();
-  const el=document.getElementById('vozTxt');const txt=el?el.value.trim():'';
+  const el=document.getElementById('vozTxt');const txt=el?vozCorregir(el.value,D.accounts).trim():'';
   if(!txt){const e=document.getElementById('vozEstado');if(e)e.textContent='Primero di o escribe qué quieres registrar.';return}
   vozCancelar();
   const nequi=D.accounts.find(a=>/nequi/i.test(a.name));
@@ -2255,7 +2270,7 @@ function vozEntender(ev){
   if(type==='transfer'){set('f1',r.accountId);set('f2',r.toId);set('f3',money);set('f4',r.date)}
   const que={expense:'un gasto',income:'un ingreso',transfer:'una transferencia'}[type];
   document.querySelector('#mc h3').insertAdjacentHTML('afterend',
-    `<div class="voz-ok"><span class="voz-ok-ic">🎙️</span><div class="voz-ok-t">Entendí <b>${que}</b>: «${esc(txt)}». Revisa y toca guardar.${r.amount?'':'<br><b class="voz-falta">No entendí el monto: escríbelo abajo.</b>'}</div><button type="button" onclick="modal('voz')">Repetir</button></div>`);
+    `<div class="voz-ok"><span class="voz-ok-ic">🎙️</span><div class="voz-ok-t">Entendí <b>${que}</b>: «${esc(txt)}». Revisa y toca guardar.${r.amount?'':'<br><b class="voz-falta">No entendí el monto: escríbelo abajo.</b>'}</div><button type="button" onclick="vozRepetir()">Repetir</button></div>`);
   if(!r.amount){const f=document.getElementById(type==='income'?'f2':'f3');if(f)f.focus()}
 }
 
