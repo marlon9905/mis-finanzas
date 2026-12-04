@@ -46,7 +46,9 @@ const voz_norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[�
 // Partes de la frase que no son la descripción.
 const VOZ_RELLENO = new Set(('hoy ayer antier anteayer gaste gasto pague pago compre compro me di dio fui fue ' +
   'en con de del desde a al para por el la los las un una unos unas y que lo le pesos peso plata total ' +
-  'cuenta tarjeta registra registrar anota anotar pon poner un ingreso egreso salida entrada valor').split(' '));
+  'cuenta tarjeta registra registrar anota anotar pon poner un ingreso egreso salida entrada valor ' +
+  'hola oye ey bueno listo ok okay vale eh este esta prueba probando hagamos hago haga vamos voy va quiero queria ' +
+  'necesito favor porfa porfavor gracias claude app aplicacion').split(' '));
 
 // Lee un número escrito con cifras: "15.000", "15,000", "$15.000", "1,5", "20".
 function vozCifra(t) {
@@ -94,6 +96,9 @@ function vozCuentas(words, accounts) {
     const n = voz_norm(a.name);
     if (/efectivo|fisico|billetera/.test(n)) return ['efectivo', 'fisico', 'cash', 'billete', 'billetes', 'mano', 'bolsillo'];
     if (/^nu$|cuenta nu|nu ahorros/.test(n)) return ['nu'];
+    // El dictado del iPhone a veces oye "Nike", "Neki" o "Nequis" cuando dices Nequi.
+    if (/nequi/.test(n)) return ['nequi', 'nequis', 'neki', 'nekis', 'nike', 'nikes', 'neky', 'neque', 'enequi'];
+    if (/bancolombia/.test(n)) return ['bancolombia', 'banco', 'bancol', 'bancolombias'];
     return [n.split(' ')[0]];
   };
   accounts.forEach(a => {
@@ -151,7 +156,18 @@ function parseVoz(text, ctx) {
   const distintas = [...new Map(cuentas.map(c => [c.acc.id, c])).values()];
 
   const esRetiro = /\b(retire|saque|sacar|retiro)\b/.test(n) && /\b(cajero|efectivo|plata|bancolombia)\b/.test(n);
-  const esTransfer = /\b(pase|pasar|paso|transferi|transferir|transfiero|movi|mover|envie|mande|recargue|cargue)\b/.test(n) && distintas.length >= 2;
+  const verboTransfer = /\b(pase|pasar|paso|transferi|transferir|transfiero|transfiriendo|movi|mover|envie|enviar|mande|mandar|recargue|cargue)\b/.test(n);
+  // "voy a transferir mil de [algo que no entendí] a Bancolombia": si solo se reconoce una de tus cuentas,
+  // la otra se deduce (entre Bancolombia y Nequi es casi siempre la otra).
+  if (verboTransfer && distintas.length === 1 && ctx.accounts.length >= 2) {
+    const una = distintas[0], antes = words[una.i - 1];
+    const otra = ctx.accounts.find(a => a.id !== una.acc.id && /nequi|bancolombia/i.test(a.name)) || ctx.accounts.find(a => a.id !== una.acc.id);
+    const deOrigen = ['de', 'desde', 'del'].includes(antes);
+    const fake = { acc: otra, i: deOrigen ? una.i + 1 : una.i - 1 };
+    if (deOrigen) distintas.push(fake); else distintas.unshift(fake);
+    res.otraDeducida = true;
+  }
+  const esTransfer = verboTransfer && distintas.length >= 2;
   const esIngreso = /\b(me pagaron|me pago|me pagan|me mandaron|me mando|me enviaron|me envio|me consignaron|me consigno|me transfirieron|me transfirio|recibi|me llego|me llegaron|me entro|me entraron|ingreso|me dieron|me dio|me abonaron|me abono|me devolvieron|me devolvio|me prestaron|me presto|cobre|vendi|gane|sueldo|salario|quincena|nomina)\b/.test(n);
 
   if (esTransfer) {
