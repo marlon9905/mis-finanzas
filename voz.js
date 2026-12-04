@@ -97,7 +97,7 @@ function vozCuentas(words, accounts) {
     if (/efectivo|fisico|billetera/.test(n)) return ['efectivo', 'fisico', 'cash', 'billete', 'billetes', 'mano', 'bolsillo'];
     if (/^nu$|cuenta nu|nu ahorros/.test(n)) return ['nu'];
     // El dictado del iPhone a veces oye "Nike", "Neki" o "Nequis" cuando dices Nequi.
-    if (/nequi/.test(n)) return ['nequi', 'nequis', 'neki', 'nekis', 'nike', 'nikes', 'neky', 'neque', 'enequi'];
+    if (/nequi/.test(n)) return ['nequi', 'nequis', 'neki', 'nekis', 'nike', 'nikes', 'neky', 'neque', 'enequi', 'x', 'equis'];
     if (/bancolombia/.test(n)) return ['bancolombia', 'banco', 'bancol', 'bancolombias'];
     return [n.split(' ')[0]];
   };
@@ -153,6 +153,8 @@ function parseVoz(text, ctx) {
   if (monto) res.amount = monto.value;
 
   const cuentas = vozCuentas(words, ctx.accounts);
+  // La palabra que va antes de una cuenta, saltando "mi", "la", "cuenta": "desde mi Nequi" -> "desde".
+  const antesDe = i => { let j = i - 1; while (j >= 0 && /^(mi|mis|la|el|tu|cuenta|cuentica)$/.test(words[j])) j--; return words[j]; };
   const distintas = [...new Map(cuentas.map(c => [c.acc.id, c])).values()];
 
   const esRetiro = /\b(retire|saque|sacar|retiro)\b/.test(n) && /\b(cajero|efectivo|plata|bancolombia)\b/.test(n);
@@ -160,7 +162,7 @@ function parseVoz(text, ctx) {
   // "voy a transferir mil de [algo que no entendí] a Bancolombia": si solo se reconoce una de tus cuentas,
   // la otra se deduce (entre Bancolombia y Nequi es casi siempre la otra).
   if (verboTransfer && distintas.length === 1 && ctx.accounts.length >= 2) {
-    const una = distintas[0], antes = words[una.i - 1];
+    const una = distintas[0], antes = antesDe(una.i);
     const otra = ctx.accounts.find(a => a.id !== una.acc.id && /nequi|bancolombia/i.test(a.name)) || ctx.accounts.find(a => a.id !== una.acc.id);
     const deOrigen = ['de', 'desde', 'del'].includes(antes);
     const fake = { acc: otra, i: deOrigen ? una.i + 1 : una.i - 1 };
@@ -173,7 +175,7 @@ function parseVoz(text, ctx) {
   if (esTransfer) {
     res.kind = 'transfer';
     // "de X a Y": el origen es la cuenta que va después de "de/desde"; si no, la primera que se nombra.
-    const idx = w => words[w.i - 1];
+    const idx = w => antesDe(w.i);
     const from = distintas.find(c => ['de', 'desde', 'del'].includes(idx(c))) || distintas[0];
     const to = distintas.find(c => c !== from && ['a', 'al', 'para', 'hacia', 'en'].includes(idx(c))) || distintas.find(c => c !== from);
     res.accountId = from.acc.id; res.toId = to.acc.id;
