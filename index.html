@@ -357,6 +357,26 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .m-actions{display:flex;gap:8px;margin-top:20px}
 .m-actions .btn{flex:1;padding:13px;font-size:14px}
 .sheet-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sheet-voz{width:100%;flex-direction:row;align-items:center;gap:12px;margin-bottom:10px;background:var(--violet-soft)}
+.sheet-voz span:last-child{display:flex;flex-direction:column;gap:2px}
+.voz-mic{width:92px;height:92px;border-radius:50%;border:none;margin:2px auto 10px;display:flex;align-items:center;justify-content:center;cursor:pointer;
+  background:linear-gradient(135deg,var(--green),var(--green-2));box-shadow:0 10px 26px rgba(23,105,74,.32);transition:transform .15s}
+.voz-mic svg{width:38px;height:38px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.voz-mic:active{transform:scale(.95)}
+.voz-mic.on{background:var(--red);animation:vozPulso 1.3s ease-out infinite}
+.voz-mic.off{background:var(--fg3);box-shadow:none}
+@keyframes vozPulso{0%{box-shadow:0 0 0 0 rgba(200,65,59,.45)}75%{box-shadow:0 0 0 20px rgba(200,65,59,0)}100%{box-shadow:0 0 0 0 rgba(200,65,59,0)}}
+@media (prefers-reduced-motion:reduce){.voz-mic.on{animation:none}}
+.voz-estado{text-align:center;font-size:13px;color:var(--fg2);min-height:34px;margin-bottom:10px;text-wrap:balance}
+#vozTxt{width:100%;min-height:0;height:74px;font:inherit;font-size:16px;border:1.5px solid var(--border);border-radius:var(--r-sm);padding:12px 14px;background:var(--card);color:var(--fg);resize:none}
+#vozTxt:focus{outline:none;border-color:var(--green)}
+.voz-ej{display:flex;flex-wrap:wrap;gap:6px}
+.voz-ej button{border:1px solid var(--border);background:var(--bg);border-radius:999px;padding:6px 11px;font-size:12px;color:var(--fg2);cursor:pointer;font-family:inherit}
+.voz-ok{display:flex;gap:10px;align-items:flex-start;background:var(--green-soft);border-radius:var(--r-sm);padding:10px 12px;margin:-4px 0 16px;font-size:13px;color:var(--fg);line-height:1.4}
+.voz-ok-ic{font-size:16px;line-height:1.2}
+.voz-ok-t{flex:1;min-width:0;overflow-wrap:anywhere}
+.voz-ok button{border:none;background:none;color:var(--green);font-weight:700;font-size:13px;cursor:pointer;padding:0;font-family:inherit;white-space:nowrap}
+.voz-falta{color:var(--red)}
 .sheet-btn{border:none;background:var(--bg);border-radius:16px;padding:16px 12px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;cursor:pointer;text-align:left}
 .sheet-btn b{font-size:14px}
 .sheet-btn small{font-size:12px;color:var(--fg2)}
@@ -429,7 +449,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
     <button onclick="modal('expense')"><span class="qi" style="background:var(--red-soft);color:var(--red)"><svg viewBox="0 0 24 24"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></span>Gasto</button>
     <button onclick="modal('income')"><span class="qi" style="background:var(--green-soft);color:var(--green)"><svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg></span>Ingreso</button>
     <button onclick="modal('transfer')"><span class="qi" style="background:var(--blue-soft);color:var(--blue)"><svg viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"/><line x1="3" y1="5" x2="21" y2="5"/><polyline points="7 15 3 19 7 23"/><line x1="21" y1="19" x2="3" y2="19"/></svg></span>Transferir</button>
-    <button onclick="goTab('stats')"><span class="qi" style="background:var(--violet-soft);color:var(--violet)"><svg viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></span>Análisis</button>
+    <button onclick="modal('voz')"><span class="qi" style="background:var(--violet-soft);color:var(--violet)"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/></svg></span>Por voz</button>
   </div>
 
   <div id="tipHome"></div>
@@ -549,7 +569,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
     <div class="bk-msg" id="bkMsg"></div>
     <textarea class="bk-text" id="bkText" readonly hidden></textarea>
   </div>
-  <p class="app-ver">Versión 18</p>
+  <p class="app-ver">Versión 19</p>
 </div>
 
 <button class="fab" onclick="modal('add')" aria-label="Agregar"><svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
@@ -581,6 +601,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
   <div class="modal" id="mc"></div>
 </div>
 <script src="reminders.js"></script>
+<script src="voz.js"></script>
 <script>
 const K='finanzas_v4';
 let D;
@@ -2051,7 +2072,9 @@ function modal(type,id){
       </form>`;
   } else if(type==='add'){
     const b=(t,ic,bg,title,sub)=>`<button class="sheet-btn" onclick="modal('${t}')"><span class="tx-ic" style="background:${bg}">${ic}</span><b>${title}</b><small>${sub}</small></button>`;
-    m.innerHTML=`<h3>¿Qué quieres registrar?</h3><div class="sheet-grid">
+    m.innerHTML=`<h3>¿Qué quieres registrar?</h3>
+      <button class="sheet-btn sheet-voz" onclick="modal('voz')"><span class="tx-ic" style="background:var(--violet-soft)">🎙️</span><span><b>Dictar por voz</b><small>"Almuerzo quince mil con Nequi"</small></span></button>
+      <div class="sheet-grid">
       ${b('expense','💸','#FCEBEA','Gasto','Compra, pago, pasaje')}
       ${b('income','💰','#E5F4EC','Ingreso','Sueldo, pago, abono')}
       ${b('transfer','🔄','#E7EFF9','Transferencia','Entre tus cuentas')}
@@ -2153,13 +2176,86 @@ function modal(type,id){
           <div class="hint" id="rsHint">${has?'Esto reemplaza todos los datos que hay ahora en esta app.':'Mantén presionado el cuadro y elige Pegar.'}</div></div>
         <div class="m-actions"><button type="button" class="btn btn-ghost" onclick="closeM()">Cancelar</button><button type="button" class="btn btn-ghost" onclick="pasteBackup()">Pegar</button><button type="submit" class="btn">${has?'Reemplazar':'Restaurar'}</button></div>
       </form>`;
+  } else if(type==='voz'){
+    m.innerHTML=vozHtml();
   } else {
     m.innerHTML=forms[type]||'';
   }
   document.getElementById('ov').classList.add('on');
   setupMoneyInputs();
+  if(type==='voz')vozAbrir();
 }
-function closeM(){document.getElementById('ov').classList.remove('on')}
+function closeM(){vozCancelar();document.getElementById('ov').classList.remove('on')}
+
+// ───────── Registro por voz ─────────
+// Dictas la frase, voz.js la interpreta y se abre el formulario de siempre ya lleno para que lo confirmes.
+// Así se usa el mismo guardado de siempre (incluido no duplicar lo que ya llegó por correo).
+let _vozRec=null;
+const VOZ_EJEMPLOS=['almuerzo quince mil con Nequi','gasolina veinte mil','me pagó mi tía cien mil a Nequi','pasé cincuenta mil de Bancolombia a Nequi','ayer mercado ochenta mil en efectivo'];
+function vozHtml(){
+  return `<h3>Dime qué registrar</h3>
+    <button type="button" class="voz-mic" id="vozMic" onclick="vozEscuchar()" aria-label="Hablar">
+      <svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/></svg></button>
+    <div class="voz-estado" id="vozEstado">Toca el micrófono y habla.</div>
+    <form onsubmit="vozEntender(event)">
+      <div class="fg"><textarea id="vozTxt" rows="2" placeholder="O escribe aquí, o dicta con el 🎤 del teclado"></textarea></div>
+      <div class="voz-ej">${VOZ_EJEMPLOS.map(t=>`<button type="button" onclick="vozEjemplo(this)">${esc(t)}</button>`).join('')}</div>
+      <div class="m-actions"><button type="button" class="btn btn-ghost" onclick="closeM()">Cancelar</button><button type="submit" class="btn">Continuar</button></div>
+    </form>`;
+}
+function vozSR(){return window.SpeechRecognition||window.webkitSpeechRecognition||null}
+function vozAbrir(){
+  if(!vozSR()){
+    document.getElementById('vozEstado').innerHTML='Toca el cuadro de abajo y usa el <b>micrófono 🎤 del teclado</b>.';
+    document.getElementById('vozMic').classList.add('off');
+  }
+}
+function vozEjemplo(b){const t=document.getElementById('vozTxt');t.value=b.textContent;t.focus()}
+function vozEscuchar(){
+  const SR=vozSR(),txt=document.getElementById('vozTxt'),est=document.getElementById('vozEstado'),btn=document.getElementById('vozMic');
+  if(_vozRec){try{_vozRec.stop()}catch(e){}return}
+  const teclado=m=>{est.innerHTML=(m?m+' ':'')+'Toca el cuadro y usa el <b>micrófono 🎤 del teclado</b>.';btn.classList.remove('on');txt.focus()};
+  if(!SR)return teclado('');
+  try{
+    const r=new SR();r.lang='es-CO';r.interimResults=true;r.continuous=false;r.maxAlternatives=1;
+    r.onresult=e=>{let t='';for(let i=0;i<e.results.length;i++)t+=e.results[i][0].transcript;txt.value=t};
+    r.onerror=e=>{
+      _vozRec=null;btn.classList.remove('on');
+      if(e.error==='no-speech')est.textContent='No te escuché. Toca el micrófono e intenta otra vez.';
+      else if(e.error!=='aborted')teclado('Aquí el iPhone no deja usar el micrófono directo.');
+    };
+    r.onend=()=>{const seguia=!!_vozRec;_vozRec=null;btn.classList.remove('on');if(seguia&&txt.value.trim())vozEntender()};
+    r.start();_vozRec=r;btn.classList.add('on');
+    est.textContent='Te escucho… cuando termines, toca de nuevo o espera.';
+  }catch(err){teclado('')}
+}
+function vozCancelar(){if(_vozRec){const r=_vozRec;_vozRec=null;try{r.abort()}catch(e){}}}
+function vozEntender(ev){
+  if(ev)ev.preventDefault();
+  const el=document.getElementById('vozTxt');const txt=el?el.value.trim():'';
+  if(!txt){const e=document.getElementById('vozEstado');if(e)e.textContent='Primero di o escribe qué quieres registrar.';return}
+  vozCancelar();
+  const nequi=D.accounts.find(a=>/nequi/i.test(a.name));
+  const r=parseVoz(txt,{accounts:D.accounts,categories:D.categories,expenses:D.expenses,
+    defaultAccId:(D._vozAcc&&D.accounts.some(a=>a.id===D._vozAcc))?D._vozAcc:(nequi?nequi.id:null),today:td()});
+  if(r.kind==='gasto'){
+    // Lo que la app ya aprendió de ese comercio manda sobre la adivinanza.
+    const rule=ruleFor(null,r.desc);
+    if(rule){if(rule.catId&&catById(rule.catId))r.catId=rule.catId;if(rule.desc)r.desc=rule.desc}
+    if(!r.accountGuessed)D._vozAcc=r.accountId;
+  }
+  const type=r.kind==='ingreso'?'income':r.kind==='transfer'?'transfer':'expense';
+  modal(type);
+  const set=(id,v)=>{const x=document.getElementById(id);if(x&&v!=null&&v!=='')x.value=v};
+  const money=r.amount?Number(r.amount).toLocaleString('es-CO'):'';
+  if(type==='expense'){set('f1',r.desc);set('f2',r.catId);set('f3',money);set('f4',r.accountId);set('f5',r.date)}
+  if(type==='income'){set('f1',r.desc);set('f2',money);set('f3',r.accountId);set('f4',r.date)}
+  if(type==='transfer'){set('f1',r.accountId);set('f2',r.toId);set('f3',money);set('f4',r.date)}
+  const que={expense:'un gasto',income:'un ingreso',transfer:'una transferencia'}[type];
+  document.querySelector('#mc h3').insertAdjacentHTML('afterend',
+    `<div class="voz-ok"><span class="voz-ok-ic">🎙️</span><div class="voz-ok-t">Entendí <b>${que}</b>: «${esc(txt)}». Revisa y toca guardar.${r.amount?'':'<br><b class="voz-falta">No entendí el monto: escríbelo abajo.</b>'}</div><button type="button" onclick="modal('voz')">Repetir</button></div>`);
+  if(!r.amount){const f=document.getElementById(type==='income'?'f2':'f3');if(f)f.focus()}
+}
 
 function addAccount(e){e.preventDefault();D.accounts.push({id:nid(),name:g('f1'),balance:gn('f2')});closeM();render()}
 function addIncome(e){

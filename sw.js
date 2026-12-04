@@ -1,11 +1,11 @@
 // Mis Finanzas: guarda la app en el iPhone para que abra sin internet.
 // Sube VERSION cada vez que cambies archivos para que el teléfono tome la nueva versión.
-const VERSION = 'v18';
+const VERSION = 'v19';
 importScripts('reminders.js');
 
 const SHELL = 'finanzas-shell-' + VERSION;
 const FONTS = 'finanzas-fonts';
-const FILES = ['./', 'index.html', 'reminders.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
+const FILES = ['./', 'index.html', 'reminders.js', 'voz.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
