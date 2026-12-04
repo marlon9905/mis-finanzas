@@ -569,7 +569,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
     <div class="bk-msg" id="bkMsg"></div>
     <textarea class="bk-text" id="bkText" readonly hidden></textarea>
   </div>
-  <p class="app-ver">Versión 23</p>
+  <p class="app-ver">Versión 24</p>
 </div>
 
 <button class="fab" onclick="modal('add')" aria-label="Agregar"><svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
@@ -2198,54 +2198,57 @@ function vozHtml(){
       <svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/></svg></button>
     <div class="voz-estado" id="vozEstado">Toca el micrófono y habla.</div>
     <form onsubmit="vozEntender(event)">
-      <div class="fg"><textarea id="vozTxt" rows="2" placeholder="O escribe aquí, o dicta con el 🎤 del teclado"></textarea></div>
+      <div class="fg"><textarea id="vozTxt" rows="2" enterkeyhint="send" placeholder="O escribe aquí, o dicta con el 🎤 del teclado"></textarea></div>
       <div class="voz-ej">${VOZ_EJEMPLOS.map(t=>`<button type="button" onclick="vozEjemplo(this)">${esc(t)}</button>`).join('')}</div>
       <div class="m-actions"><button type="button" class="btn btn-ghost" onclick="closeM()">Cancelar</button><button type="submit" class="btn">Continuar</button></div>
     </form>`;
 }
 function vozSR(){return window.SpeechRecognition||window.webkitSpeechRecognition||null}
 function vozAbrir(){
-  if(!vozSR()){
-    document.getElementById('vozEstado').innerHTML='Toca el cuadro de abajo y usa el <b>micrófono 🎤 del teclado</b>.';
-    document.getElementById('vozMic').classList.add('off');
-  }
+  const t=document.getElementById('vozTxt');
+  // En el teclado, "Enviar" interpreta la frase de una vez.
+  t.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();vozEntender()}});
+  if(!vozSR()||window._vozRoto)vozModoTeclado();
+}
+// Modo teclado: el dictado del teclado del iPhone nunca falla ni pide permiso.
+function vozModoTeclado(motivo){
+  const est=document.getElementById('vozEstado'),btn=document.getElementById('vozMic');
+  if(!est)return;
+  btn.classList.remove('on');btn.classList.add('off');
+  est.innerHTML=(motivo?motivo+'<br>':'')+'Toca el cuadro, luego el <b>🎤 del teclado</b>, habla y toca <b>Enviar</b>.';
 }
 function vozEjemplo(b){const t=document.getElementById('vozTxt');t.value=b.textContent;t.focus()}
 function vozEscuchar(){
-  const SR=vozSR(),txt=document.getElementById('vozTxt'),est=document.getElementById('vozEstado'),btn=document.getElementById('vozMic');
+  const SR=vozSR(),txt=document.getElementById('vozTxt'),btn=document.getElementById('vozMic');
   if(!txt)return;
   if(_vozRec){try{_vozRec.stop()}catch(e){}return}
-  const teclado=m=>{est.innerHTML=(m?m+' ':'')+'Toca el cuadro y usa el <b>micrófono 🎤 del teclado</b>.';btn.classList.remove('on');txt.focus()};
-  if(!SR)return teclado('');
-  const nuevo=()=>{const r=new SR();r.lang='es-CO';r.interimResults=true;r.continuous=false;r.maxAlternatives=1;return r};
-  // Se reutiliza el mismo reconocedor mientras la app esté abierta: así el iPhone pide el permiso una sola vez.
-  let r=window._vozObj||(window._vozObj=nuevo());
-  let oyo=false;
-  const conectar=r=>{
-    r.onstart=r.onaudiostart=()=>{oyo=true};
+  if(!SR||window._vozRoto){vozModoTeclado();txt.focus();return}
+  const falla=codigo=>{
+    // Safari en apps de pantalla de inicio suele fallar después del primer uso; se pasa al teclado.
+    window._vozRoto=true;_vozRec=null;
+    vozModoTeclado('El iPhone no dejó usar el micrófono aquí'+(codigo?' (código: '+codigo+')':'')+'.');
+    txt.focus();
+  };
+  let r,oyo=false;
+  try{
+    r=new SR();r.lang='es-CO';r.interimResults=true;r.continuous=false;r.maxAlternatives=1;
+    r.onstart=r.onaudiostart=r.onspeechstart=()=>{oyo=true};
     r.onresult=e=>{oyo=true;let t='';for(let i=0;i<e.results.length;i++)t+=e.results[i][0].transcript;txt.value=vozCorregir(t,D.accounts)};
     r.onerror=e=>{
       if(_vozRec!==r)return;
-      _vozRec=null;btn.classList.remove('on');
-      if(e.error==='no-speech')est.textContent='No te escuché. Toca el micrófono e intenta otra vez.';
-      else if(e.error==='not-allowed'||e.error==='service-not-allowed')teclado('No me diste permiso del micrófono.');
-      else if(e.error!=='aborted'){window._vozObj=null;teclado('No pude usar el micrófono.')}
+      if(e.error==='no-speech'||e.error==='aborted'){_vozRec=null;btn.classList.remove('on');
+        if(e.error==='no-speech')document.getElementById('vozEstado').textContent='No te escuché. Toca el micrófono e intenta otra vez.';return}
+      falla(e.error);
     };
-    r.onend=()=>{if(_vozRec!==r)return;_vozRec=null;btn.classList.remove('on');if(txt.value.trim())vozEntender();else est.textContent='No te escuché. Toca el micrófono e intenta otra vez.'};
-  };
-  conectar(r);
-  try{r.start()}
-  catch(err){
-    // Si el reconocedor anterior quedó trabado, se crea uno nuevo en el mismo toque.
-    try{r.abort()}catch(e){}
-    try{r=window._vozObj=nuevo();conectar(r);r.start()}catch(e2){window._vozObj=null;return teclado('')}
-  }
+    r.onend=()=>{if(_vozRec!==r)return;_vozRec=null;btn.classList.remove('on');
+      if(txt.value.trim())vozEntender();else document.getElementById('vozEstado').textContent='No te escuché. Toca el micrófono e intenta otra vez.'};
+    r.start();
+  }catch(err){return falla(err&&err.name)}
   _vozRec=r;btn.classList.add('on');
-  est.textContent='Te escucho… cuando termines, toca de nuevo o espera.';
-  // Si en 6 segundos el micrófono no arrancó, se avisa en vez de quedarse esperando.
-  setTimeout(()=>{if(_vozRec===r&&!oyo&&!txt.value.trim()){vozCancelar();window._vozObj=null;teclado('El micrófono no arrancó.')}},6000);
+  document.getElementById('vozEstado').textContent='Te escucho… cuando termines, toca de nuevo o espera.';
+  setTimeout(()=>{if(_vozRec===r&&!oyo&&!txt.value.trim()){try{r.abort()}catch(e){}falla('sin respuesta')}},7000);
 }
-function vozRepetir(){modal('voz');vozEscuchar()}
+function vozRepetir(){modal('voz');if(window._vozRoto){document.getElementById('vozTxt').focus()}else vozEscuchar()}
 function vozCancelar(){if(_vozRec){const r=_vozRec;_vozRec=null;try{r.abort()}catch(e){}}}
 function vozEntender(ev){
   if(ev)ev.preventDefault();
