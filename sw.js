@@ -1,6 +1,6 @@
 // Mis Finanzas: guarda la app en el iPhone para que abra sin internet.
 // Sube VERSION cada vez que cambies archivos para que el teléfono tome la nueva versión.
-const VERSION = 'v25';
+const VERSION = 'v26';
 importScripts('reminders.js');
 
 const SHELL = 'finanzas-shell-' + VERSION;
@@ -38,12 +38,17 @@ self.addEventListener('fetch', e => {
 
   // La página: primero la red (para recibir actualizaciones), si no hay internet la copia guardada.
   if (req.mode === 'navigate') {
-    e.respondWith(
-      fetch(req.url, { cache: 'no-cache' }).then(res => {
+    // Con mala señal no se espera más de 3,5 segundos: se abre la copia guardada y la nueva llega la próxima vez.
+    e.respondWith((async () => {
+      const red = fetch(req.url, { cache: 'no-cache' }).then(res => {
         if (res.ok) { const copy = res.clone(); caches.open(SHELL).then(c => c.put('index.html', copy)); }
         return res;
-      }).catch(() => caches.match('index.html'))
-    );
+      });
+      const copia = await caches.match('index.html');
+      if (!copia) return red;
+      const espera = new Promise(r => setTimeout(() => r(copia), 3500));
+      return Promise.race([red.catch(() => copia), espera]);
+    })());
     return;
   }
   // Lo demás: copia guardada, y si no existe, la red.

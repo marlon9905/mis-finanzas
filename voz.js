@@ -97,7 +97,7 @@ function vozCuentas(words, accounts) {
     if (/efectivo|fisico|billetera/.test(n)) return ['efectivo', 'fisico', 'cash', 'billete', 'billetes', 'mano', 'bolsillo'];
     if (/^nu$|cuenta nu|nu ahorros/.test(n)) return ['nu'];
     // El dictado del iPhone a veces oye "Nike", "Neki" o "Nequis" cuando dices Nequi.
-    if (/nequi/.test(n)) return ['nequi', 'nequis', 'neki', 'nekis', 'nike', 'nikes', 'neky', 'neque', 'enequi', 'x', 'equis'];
+    if (/nequi/.test(n)) return ['nequi', 'nequis', 'neki', 'nekis', 'nike', 'nikes', 'neky', 'neque', 'enequi'];
     if (/bancolombia/.test(n)) return ['bancolombia', 'banco', 'bancol', 'bancolombias'];
     return [n.split(' ')[0]];
   };
