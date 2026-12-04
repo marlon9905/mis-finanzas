@@ -569,7 +569,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
     <div class="bk-msg" id="bkMsg"></div>
     <textarea class="bk-text" id="bkText" readonly hidden></textarea>
   </div>
-  <p class="app-ver">Versión 21</p>
+  <p class="app-ver">Versión 22</p>
 </div>
 
 <button class="fab" onclick="modal('add')" aria-label="Agregar"><svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
@@ -2217,7 +2217,9 @@ function vozEscuchar(){
   const teclado=m=>{est.innerHTML=(m?m+' ':'')+'Toca el cuadro y usa el <b>micrófono 🎤 del teclado</b>.';btn.classList.remove('on');txt.focus()};
   if(!SR)return teclado('');
   try{
-    const r=new SR();r.lang='es-CO';r.interimResults=true;r.continuous=false;r.maxAlternatives=1;
+    // Se reutiliza el mismo reconocedor mientras la app esté abierta: así el iPhone pide el permiso una sola vez.
+    if(!window._vozObj){window._vozObj=new SR();_vozObj.lang='es-CO';_vozObj.interimResults=true;_vozObj.continuous=false;_vozObj.maxAlternatives=1}
+    const r=_vozObj;
     r.onresult=e=>{let t='';for(let i=0;i<e.results.length;i++)t+=e.results[i][0].transcript;txt.value=t};
     r.onerror=e=>{
       _vozRec=null;btn.classList.remove('on');
