@@ -367,6 +367,8 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .det-row span:last-child{font-weight:600;text-align:right}
 
 /* Ajustes */
+.toast{position:fixed;left:50%;bottom:calc(150px + env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);background:#16181A;color:#fff;padding:11px 16px;border-radius:14px;font-size:13px;font-weight:600;max-width:min(92vw,420px);text-align:center;opacity:0;pointer-events:none;transition:all .25s;z-index:60;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.toast.on{opacity:1;transform:translate(-50%,0)}
 .app-ver{text-align:center;font-size:12px;color:var(--fg3);padding:4px 0 8px}
 .dd-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
 .dd-row:last-of-type{border-bottom:none}
@@ -431,6 +433,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
   </div>
 
   <div id="tipHome"></div>
+  <div id="flowHome"></div>
 
   <div class="card">
     <div class="sh"><div><div class="card-title">Pagos del mes</div><div class="card-sub" id="fijosSub"></div></div></div>
@@ -535,14 +538,18 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
     <p class="bk-note">Ponle un tope mensual a cada categoría. La app te avisa cuando te acercas.</p>
     <div class="bk-actions"><button class="btn btn-sm" onclick="modal('budgets')">Editar presupuestos</button><button class="btn btn-sm btn-ghost" onclick="modal('category')">Nueva categoría</button></div>
   </div>
+  <div class="card" id="cloudCard">
+    <div class="set-hd"><span class="set-ic" style="background:var(--green-soft)">☁️</span><div class="card-title">Respaldo automático</div></div>
+    <div id="cloudBody"></div>
+  </div>
   <div class="card" id="backupCard">
-    <div class="set-hd"><span class="set-ic" style="background:var(--blue-soft)">💾</span><div class="card-title">Respaldo de datos</div></div>
-    <p class="bk-note" id="bkNote">Tus datos viven solo en este iPhone. Guarda un respaldo de vez en cuando.</p>
+    <div class="set-hd"><span class="set-ic" style="background:var(--blue-soft)">💾</span><div class="card-title">Respaldo manual</div></div>
+    <p class="bk-note" id="bkNote">Copia de tus datos para guardar donde quieras (Notas, archivos).</p>
     <div class="bk-actions" id="bkActions"><button class="btn btn-sm" onclick="copyBackup()">Copiar respaldo</button><button class="btn btn-sm btn-ghost" onclick="shareBackup()">Guardar archivo</button><button class="btn btn-sm btn-ghost" onclick="modal('restore')">Restaurar respaldo</button></div>
     <div class="bk-msg" id="bkMsg"></div>
     <textarea class="bk-text" id="bkText" readonly hidden></textarea>
   </div>
-  <p class="app-ver">Versión 17</p>
+  <p class="app-ver">Versión 18</p>
 </div>
 
 <button class="fab" onclick="modal('add')" aria-label="Agregar"><svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
@@ -585,6 +592,7 @@ function sv(){
   catch(e){_saveFailed=true}
   const w=document.getElementById('saveWarn');if(w)w.hidden=!_saveFailed;
   if(typeof remSave==='function')remSave(remBuild(D));
+  if(typeof cloudSchedule==='function')cloudSchedule();
 }
 D=ld()||seed();
 _viewMonth=cm();
@@ -704,7 +712,7 @@ function daysElapsed(m){const c=cm();if(m<c)return daysIn(m);if(m>c)return 0;ret
 function render(){
   renderHeader();renderHero();
   renderAccounts();renderFijos();renderDebtSummary();renderRecentMov();
-  renderDebts();renderGastosTab();renderAllMov();renderSavingsGoals();renderReminders();renderTipHome();
+  renderDebts();renderGastosTab();renderAllMov();renderSavingsGoals();renderReminders();renderTipHome();renderFlowHome();renderCloud();
   document.getElementById('totalBal').textContent=f$(D.accounts.reduce((s,a)=>s+a.balance,0));
   document.getElementById('welcome').hidden=!!(D.accounts.length||D.expenses.length||D.incomes.length||D.debts.length);
   sv();
@@ -1381,6 +1389,7 @@ function txDetail(type,id){
       <div class="det-row"><span>Cuenta</span><span>${acc?esc(acc.name):'—'}</span></div>
       <div class="det-row"><span>Origen</span><span>${e.mail?'Correo del banco':'Registrado a mano'}</span></div>
       <form onsubmit="saveExpense(event,${id})" style="margin-top:16px">
+        ${ruleKeys(e.ref,e.desc).length?'<p class="bk-note" style="margin-bottom:12px">💡 Lo que elijas aquí se aplicará también a los otros movimientos de este comercio y a los que lleguen después.</p>':''}
         <div class="fg"><label>Descripción</label><input id="f1" value="${esc(e.desc||'')}"></div>
         <div class="fg"><label>Categoría</label><select id="f2">${catOpts}</select></div>
         <div class="m-actions"><button type="button" class="btn btn-red" onclick="if(confirm('¿Borrar este gasto? El saldo de la cuenta se devuelve.')){delExpense(${id});closeM()}">Borrar</button><button type="submit" class="btn">Guardar</button></div>
@@ -1413,13 +1422,273 @@ function txDetail(type,id){
 }
 function saveExpense(ev,id){
   ev.preventDefault();const e=D.expenses.find(x=>x.id===id);if(!e)return;
-  e.desc=g('f1')||e.desc;e.catId=gn('f2')||e.catId;
+  const oldDesc=e.desc,newDesc=g('f1')||e.desc,newCat=gn('f2')||e.catId;
+  const changed=newDesc!==oldDesc||newCat!==e.catId;
+  e.desc=newDesc;e.catId=newCat;
+  let n=0;
+  if(changed){
+    // La app recuerda la elección para este comercio y la aplica a los iguales que ya tienes.
+    const keys=ruleKeys(e.ref,oldDesc);
+    if(keys.length){
+      if(!D.catRules)D.catRules={};
+      const rule={catId:newCat};if(newDesc!==oldDesc||(D.catRules[keys[0]]||{}).desc)rule.desc=newDesc;
+      keys.forEach(k=>{D.catRules[k]=rule});
+      D.expenses.forEach(x=>{
+        if(x===e||!x.mail||x.linked)return;
+        if(ruleKeys(x.ref,x.desc).some(k=>keys.includes(k))||(rule.desc&&x.desc===rule.desc&&x.ref===e.ref)){
+          if(x.catId!==newCat||(rule.desc&&x.desc!==rule.desc)){x.catId=newCat;if(rule.desc)x.desc=rule.desc;n++}
+        }
+      });
+    }
+  }
   closeM();render();
+  if(n)toast('Listo. '+(n===1?'También se actualizó 1 movimiento igual.':'También se actualizaron '+n+' movimientos iguales.')+' Los próximos de este comercio llegarán así.');
+  else if(changed&&ruleKeys(e.ref,oldDesc).length)toast('Listo. Los próximos movimientos de este comercio llegarán así.');
+}
+// Llaves para recordar un comercio: la referencia del banco (llave QR, cuenta, comercio) o el nombre si es específico.
+function ruleKeys(ref,desc){
+  const k=[];if(ref)k.push(ref);
+  const d=String(desc||'').toLowerCase().trim();
+  if(d&&!/^(pago con qr|pago qr|transferencia a \*?\d*|gasto|retiro)$/.test(d))k.push('d:'+d);
+  return k;
+}
+function ruleFor(ref,desc){
+  const R=D.catRules||{};
+  for(const k of ruleKeys(ref,desc))if(R[k])return R[k];
+  return null;
+}
+let _toastT=0;
+function toast(t){
+  let el=document.getElementById('toast');
+  if(!el){el=document.createElement('div');el.id='toast';el.className='toast';document.body.appendChild(el)}
+  el.textContent=t;el.classList.add('on');clearTimeout(_toastT);_toastT=setTimeout(()=>el.classList.remove('on'),4200);
 }
 function saveIncome(ev,id){
   ev.preventDefault();const i=D.incomes.find(x=>x.id===id);if(!i)return;
   i.source=g('f1')||i.source;
   closeM();render();
+}
+
+// ───────── Respaldo en la nube (tu Google Drive) ─────────
+// La copia se cifra aquí con un código secreto antes de salir del teléfono; en Drive queda ilegible.
+// El script de Google (Vigilante) la guarda y te la devuelve con ese mismo código.
+let _cloudT=0,_cloudBusy=false;
+async function cloudKey(s){return crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',new TextEncoder().encode('mf-respaldo:'+s)),'AES-GCM',false,['encrypt','decrypt'])}
+async function cloudAuth(s){const h=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('mf-auth:'+s)));return Array.from(h,b=>b.toString(16).padStart(2,'0')).join('')}
+const b64e=u=>{let s='';u.forEach(b=>s+=String.fromCharCode(b));return btoa(s)};
+const b64d=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+function cloudSchedule(){
+  if(!D._cloud)return;
+  clearTimeout(_cloudT);
+  // Espera a que dejes de tocar la app; y no más de una copia cada 20 minutos.
+  const wait=Math.max(8000,(D._cloud.last||0)+20*60e3-Date.now());
+  _cloudT=setTimeout(()=>cloudBackup(false),wait);
+}
+async function cloudBackup(force){
+  if(!D._cloud||_cloudBusy||!window.crypto||!crypto.subtle)return false;
+  const copy=Object.assign({},D);delete copy._cloud;
+  const txt=JSON.stringify(copy);
+  const hash=b64e(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(txt)))).slice(0,24);
+  if(!force&&hash===D._cloud.hash)return true;
+  _cloudBusy=true;
+  try{
+    const iv=crypto.getRandomValues(new Uint8Array(12));
+    const data=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},await cloudKey(D._cloud.s),new TextEncoder().encode(txt)));
+    const res=await fetch(D._cloud.u,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
+      body:JSON.stringify({a:await cloudAuth(D._cloud.s),t:Date.now(),iv:b64e(iv),data:b64e(data)})});
+    const r=await res.json();
+    if(!r.ok)throw new Error(r.error||'error');
+    D._cloud.last=Date.now();D._cloud.hash=hash;D._cloud.err='';
+    try{localStorage.setItem(K,JSON.stringify(D))}catch(e){}
+    renderCloud();return true;
+  }catch(e){
+    D._cloud.err=(e&&e.message)||'sin conexión';renderCloud();return false;
+  }finally{_cloudBusy=false}
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&D._cloud&&Date.now()-(D._cloud.last||0)>5*60e3)cloudBackup(false)});
+function agoTxt(t){
+  if(!t)return 'nunca';const m=Math.round((Date.now()-t)/60e3);
+  if(m<1)return 'hace un momento';if(m<60)return 'hace '+m+' min';
+  const h=Math.round(m/60);if(h<24)return 'hace '+h+(h===1?' hora':' horas');
+  const d=Math.round(h/24);return 'hace '+d+(d===1?' día':' días');
+}
+function renderCloud(){
+  const el=document.getElementById('cloudBody');if(!el)return;
+  if(!D._cloud){
+    el.innerHTML=`<p class="bk-note">Aún no está activo. Se activa solo cuando el script de Google (el vigilante del correo) se configura para respaldos. Si cambias de celular, aquí podrás recuperar todo con tu código.</p>
+      <div class="bk-actions"><button class="btn btn-sm btn-ghost" onclick="modal('cloudRestore')">Recuperar con código</button></div>`;
+    return;
+  }
+  el.innerHTML=`<p class="bk-note">${D._cloud.err?'<span style="color:var(--red);font-weight:600">⚠️ La última copia no se pudo subir ('+esc(D._cloud.err)+'). Se reintenta sola.</span><br>':'✅ Activo. '}Última copia: <b>${agoTxt(D._cloud.last)}</b>. Se guarda sola, cifrada, en tu Google Drive.</p>
+    <div class="bk-actions"><button class="btn btn-sm" onclick="cloudNow()">Respaldar ahora</button><button class="btn btn-sm btn-ghost" onclick="modal('cloudRestore')">Recuperar copia</button></div>`;
+}
+async function cloudNow(){
+  bkSay('Subiendo copia…');
+  const ok=await cloudBackup(true);
+  bkSay(ok?'Copia guardada en tu Google Drive.':'No se pudo subir: '+(D._cloud&&D._cloud.err||'sin conexión')+'.',!ok);
+}
+// Código de recuperación: "MF1." + base64 de {u, s}. Lo da el script de Google (función codigoRecuperacion).
+function parseCode(t){
+  try{t=String(t).trim();if(!t.startsWith('MF1.'))return null;const o=JSON.parse(atob(t.slice(4)));return o.u&&o.s?o:null}catch(e){return null}
+}
+async function cloudRestore(ev){
+  ev.preventDefault();
+  const h=document.getElementById('rsHint');
+  const fail=t=>{h.textContent=t;h.classList.add('err')};
+  const typed=document.getElementById('f1')?document.getElementById('f1').value:'';
+  const cfg=typed.trim()?parseCode(typed):D._cloud;
+  if(!cfg)return fail('Ese código no es válido. Cópialo completo; empieza por MF1.');
+  h.classList.remove('err');h.textContent='Buscando tu copia…';
+  try{
+    const res=await fetch(cfg.u+(cfg.u.includes('?')?'&':'?')+'a='+await cloudAuth(cfg.s));
+    const box=await res.json();
+    if(!box.ok)return fail(box.error==='sin copia'?'Todavía no hay ninguna copia guardada.':'No se pudo abrir: '+(box.error||'error'));
+    const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64d(box.iv)},await cloudKey(cfg.s),b64d(box.data));
+    const d=JSON.parse(new TextDecoder().decode(plain));
+    if(!d||d.v!==4||!Array.isArray(d.accounts))return fail('La copia no es válida.');
+    const when=new Date(box.t).toLocaleString('es-CO',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
+    if(!confirm('Copia del '+when+'. Esto reemplaza lo que hay ahora en la app. ¿Seguir?')){h.textContent='';return}
+    D=d;D._cloud={u:cfg.u,s:cfg.s,last:box.t};runMigrations();closeM();render();
+    bkSay('Copia del '+when+' recuperada.');goTab('resumen');
+  }catch(e){fail('No se pudo recuperar: '+((e&&e.message)||'sin conexión'))}
+}
+
+// ───────── ¿Me alcanza hasta el próximo pago? ─────────
+// Ingresos que se repiten (sueldos, contratos): fuente, día del mes y monto aproximado, según tu historial.
+function expectedIncomes(){
+  const now=new Date(),since=new Date(now);since.setDate(since.getDate()-130);
+  const s0=since.getFullYear()+'-'+String(since.getMonth()+1).padStart(2,'0')+'-'+String(since.getDate()).padStart(2,'0');
+  const by={};
+  D.incomes.forEach(i=>{if(i.date<s0)return;const k=String(i.source||'').trim().toLowerCase();if(!k)return;(by[k]=by[k]||[]).push(i)});
+  const med=a=>{const b=a.slice().sort((x,y)=>x-y);return b[Math.floor((b.length-1)/2)]};
+  const out=[];
+  Object.values(by).forEach(list=>{
+    const months=new Set(list.map(i=>i.date.slice(0,7)));
+    if(months.size<2)return;
+    list.sort((a,b)=>a.date.localeCompare(b.date));
+    const last3=list.slice(-3);
+    out.push({source:list[list.length-1].source,day:med(list.map(i=>Number(i.date.slice(8,10)))),amount:med(last3.map(i=>i.amount)),
+      months,lastMonth:list[list.length-1].date.slice(0,7)});
+  });
+  return out;
+}
+function ymdOf(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function cashFlow(days){
+  days=days||40;
+  const today=new Date();today.setHours(12,0,0,0);
+  const t0=ymdOf(today),curM=cm();
+  const ev={};const add=(date,e)=>{(ev[date]=ev[date]||[]).push(e)};
+  const dateIn=(m,day)=>{const [y,mo]=m.split('-').map(Number);const last=new Date(y,mo,0).getDate();return m+'-'+String(Math.min(day,last)).padStart(2,'0')};
+  const end=new Date(today);end.setDate(end.getDate()+days);const tEnd=ymdOf(end);
+  const months=[curM];let mm=curM;while(dateIn(mm,1)<=tEnd){mm=nextMonthStr(mm);if(dateIn(mm,1)<=tEnd)months.push(mm)}
+  // Pagos fijos y cuotas.
+  const ps=D.paidStatus||{};
+  const paid=(m,t,id)=>((ps[m]||{})[t]||[]).some(x=>x&&x.id===id);
+  const debtAmt=(d,m)=>{const s=(d.schedule||[]).find(x=>x.month===m);if(s)return s.amount;if((d.schedule||[]).length&&!d.monthlyTarget)return 0;return d.monthlyTarget||0};
+  const left={};D.debts.forEach(d=>{left[d.id]=d.balance});
+  months.forEach(m=>{
+    D.fixedExpenses.forEach(f=>{
+      if(!(f.amount>0)||paid(m,'fixed',f.id))return;
+      let dt=dateIn(m,f.dueDay||1);if(dt<t0)dt=t0;
+      add(dt,{type:'out',name:f.name,amount:f.amount,late:m===curM&&f.dueDay&&f.dueDay<today.getDate()});
+    });
+    D.debts.forEach(d=>{
+      if(!(left[d.id]>0)||paid(m,'debts',d.id))return;
+      const a=Math.min(debtAmt(d,m),left[d.id]);if(!(a>0))return;left[d.id]-=a;
+      let dt=dateIn(m,d.dueDay||1);if(dt<t0)dt=t0;
+      add(dt,{type:'out',name:d.name,amount:a,late:m===curM&&d.dueDay&&d.dueDay<today.getDate()});
+    });
+  });
+  // Ingresos esperados.
+  const inc=expectedIncomes();
+  inc.forEach(x=>{
+    months.forEach(m=>{
+      if(m===curM&&getMonthIncomes(m).some(i=>i.source===x.source))return; // ya llegó este mes
+      let dt=dateIn(m,x.day);if(dt<t0)return;
+      add(dt,{type:'in',name:x.source,amount:x.amount});
+    });
+  });
+  // Gasto del día a día: promedio de los últimos 60 días (sin pagos fijos ni deudas).
+  const s60=new Date(today);s60.setDate(s60.getDate()-60);const k60=ymdOf(s60);
+  const varx=D.expenses.filter(e=>e.date>=k60&&e.date<=t0&&!isFixedCat(e.catId));
+  const first=varx.reduce((a,e)=>e.date<a?e.date:a,t0);
+  const span=Math.max(14,Math.round((today-new Date(first+'T12:00:00'))/864e5)+1);
+  const daily=varx.reduce((s,e)=>s+e.amount,0)/span;
+  let bal=D.accounts.reduce((s,a)=>s+a.balance,0);
+  const start=bal;const series=[];const items=[];
+  for(let i=0;i<=days;i++){
+    const d=new Date(today);d.setDate(d.getDate()+i);const k=ymdOf(d);
+    if(i>0)bal-=daily;
+    (ev[k]||[]).forEach(e=>{bal+=e.type==='in'?e.amount:-e.amount;items.push(Object.assign({date:k,after:bal},e))});
+    series.push({date:k,bal});
+  }
+  const nextIn=items.find(e=>e.type==='in');
+  const untilIdx=nextIn?series.findIndex(p=>p.date===nextIn.date):series.length-1;
+  const before=series.slice(0,Math.max(1,untilIdx));
+  const low=before.reduce((a,p)=>p.bal<a.bal?p:a,before[0]);
+  const outBefore=items.filter(e=>e.type==='out'&&(!nextIn||e.date<nextIn.date)).reduce((s,e)=>s+e.amount,0);
+  const nDays=Math.max(1,untilIdx);
+  const perDay=(start-outBefore)/nDays;
+  return {start,daily,series,items,nextIn,low,perDay,nDays,outBefore,incomes:inc,eveBal:before[before.length-1].bal};
+}
+function flowSvg(cf,h){
+  const W=320,H=h||120,P={t:10,b:18};
+  const vals=cf.series.map(p=>p.bal).concat(cf.items.map(e=>e.after));const mx=Math.max(...vals,0),mn=Math.min(...vals,0);
+  const rng=(mx-mn)||1;const n=cf.series.length-1;
+  const x=i=>i/n*W,y=v=>P.t+(mx-v)/rng*(H-P.t-P.b);
+  let path='';cf.series.forEach((p,i)=>{path+=(i?'L':'M')+x(i).toFixed(1)+' '+y(p.bal).toFixed(1)});
+  const area=path+'L'+W+' '+y(mn)+'L0 '+y(mn)+'Z';
+  const marks=cf.items.map(e=>{const i=cf.series.findIndex(p=>p.date===e.date);return e.type==='in'
+    ?`<circle cx="${x(i)}" cy="${y(e.after)}" r="4.5" fill="#23966A" stroke="#fff" stroke-width="2"/>`
+    :`<circle cx="${x(i)}" cy="${y(e.after)}" r="3" fill="#C8413B"/>`}).join('');
+  const lbl=i=>{const d=new Date(cf.series[i].date+'T12:00:00');return d.toLocaleDateString('es-CO',{day:'numeric',month:'short'}).replace('.','')};
+  return `<svg class="svg-chart" viewBox="0 0 ${W} ${H}">
+    <defs><linearGradient id="fg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2F5F96" stop-opacity=".22"/><stop offset="1" stop-color="#2F5F96" stop-opacity="0"/></linearGradient></defs>
+    ${mn<0?`<rect x="0" y="${y(0)}" width="${W}" height="${y(mn)-y(0)}" fill="#FCEBEA"/>`:''}
+    <line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="${mn<0?'#C8413B':'var(--border)'}" stroke-dasharray="3 3"/>
+    <path d="${area}" fill="url(#fg)"/><path d="${path}" fill="none" stroke="#2F5F96" stroke-width="2.4" stroke-linejoin="round"/>
+    ${marks}
+    <text x="0" y="${H-3}">Hoy</text><text x="${W/2}" y="${H-3}" text-anchor="middle">${lbl(Math.round(n/2))}</text><text x="${W}" y="${H-3}" text-anchor="end">${lbl(n)}</text>
+  </svg>`;
+}
+function flowVerdict(cf){
+  if(!cf.nextIn)return {tone:'info',icon:'📅',title:'Aún no sé cuándo te vuelven a pagar',text:'Cuando tengas ingresos de la misma fuente en al menos dos meses, aquí verás si te alcanza hasta el siguiente.'};
+  const dl=new Date(cf.nextIn.date+'T12:00:00').toLocaleDateString('es-CO',{weekday:'long',day:'numeric',month:'short'});
+  const pd=cf.perDay;
+  if(cf.low.bal<0){
+    const ld=new Date(cf.low.date+'T12:00:00').toLocaleDateString('es-CO',{day:'numeric',month:'short'});
+    return {tone:'bad',icon:'⚠️',title:'No te alcanza: te faltarían unos '+f$(-cf.low.bal),
+      text:'Al ritmo de siempre ('+f$(cf.daily)+' diarios en el día a día) quedarías en rojo hacia el '+ld+', antes de que te llegue <b>'+esc(cf.nextIn.name)+'</b> ('+dl+'). '+(pd>0?'Para llegar, el día a día debería bajar a <b>'+f$(pd)+' por día</b>.':'Los pagos que vienen ya superan lo que tienes: prioriza los más importantes.')};
+  }
+  const tight=cf.eveBal<cf.daily*5;
+  return {tone:tight?'warn':'good',icon:tight?'🟠':'✅',title:tight?'Te alcanza, pero justo':'Te alcanza hasta el próximo pago',
+    text:'Llegarías al '+dl+' (cuando te entra <b>'+esc(cf.nextIn.name)+'</b>, unos '+f$(cf.nextIn.amount)+') con cerca de <b>'+f$(cf.eveBal)+'</b>. Puedes gastar hasta <b>'+f$(pd)+' por día</b> en el día a día; vas en '+f$(cf.daily)+'.'};
+}
+function renderFlowHome(){
+  const el=document.getElementById('flowHome');if(!el)return;
+  if(!D.accounts.length){el.innerHTML='';return}
+  const cf=cashFlow(40),v=flowVerdict(cf);
+  el.innerHTML=`<div class="card" onclick="modal('flow')" style="cursor:pointer">
+    <div class="sh" style="margin-bottom:8px"><div><div class="card-title">¿Me alcanza?</div><div class="card-sub">Tu plata proyectada para los próximos 40 días</div></div><span class="link">Detalle →</span></div>
+    ${tipHtml(v)}
+    <div style="margin-top:10px">${flowSvg(cf,110)}</div>
+    <div class="legend-row"><span><i style="background:#2F5F96"></i>Saldo proyectado</span><span><i style="background:#23966A;border-radius:50%"></i>Te pagan</span><span><i style="background:#C8413B;border-radius:50%"></i>Pagos</span></div>
+  </div>`;
+}
+function flowModalHtml(){
+  const cf=cashFlow(40);
+  const rows=cf.items.map(e=>`<div class="tx" style="cursor:default">
+    <span class="tx-ic" style="background:${e.type==='in'?'#E5F4EC':'#FCEBEA'};width:34px;height:34px;font-size:15px">${e.type==='in'?'💰':'📌'}</span>
+    <div class="tx-main"><div class="tx-desc">${esc(e.name)}${e.late?'<span class="badge badge-red">Vencido</span>':''}</div><div class="tx-meta">${cap(new Date(e.date+'T12:00:00').toLocaleDateString('es-CO',{weekday:'short',day:'numeric',month:'short'}).replace('.',''))} · quedarías con ${e.after<0?'-':''}${f$(Math.abs(e.after))}</div></div>
+    <div class="tx-amt m ${e.type==='in'?'pos':''}">${e.type==='in'?'+':'-'}${f$(e.amount)}</div></div>`).join('');
+  return `<h3>¿Me alcanza?</h3>
+    ${flowSvg(cf,140)}
+    <div class="stat-trio" style="margin-bottom:14px"><div><small>Tienes hoy</small><b>${f$(cf.start)}</b></div><div><small>Día a día</small><b>${f$(cf.daily)}/día</b></div><div><small>Pagos antes del próximo ingreso</small><b>${f$(cf.outBefore)}</b></div></div>
+    ${tipHtml(flowVerdict(cf))}
+    <div class="sec-title" style="margin-top:16px">Lo que viene</div>
+    <div class="tx-group">${rows||'<div class="empty">Nada programado.</div>'}</div>
+    <p class="bk-note" style="margin-top:12px">Cómo se calcula: tu saldo de hoy, menos los pagos fijos y cuotas que faltan (en su día de pago), menos tu gasto diario promedio de los últimos 60 días, más los ingresos que se repiten según tu historial${cf.incomes.length?' ('+cf.incomes.map(x=>esc(x.source)+' cerca del día '+x.day).join(', ')+')':''}. Es una estimación: los montos de ingresos son aproximados.</p>
+    <div class="m-actions"><button type="button" class="btn btn-ghost" onclick="closeM()">Cerrar</button></div>`;
 }
 
 // ───────── Análisis y consejos ─────────
@@ -1771,7 +2040,16 @@ function modal(type,id){
       </form>`,
   };
 
-  if(type==='add'){
+  if(type==='flow'){
+    m.innerHTML=flowModalHtml();
+  } else if(type==='cloudRestore'){
+    m.innerHTML=`<h3>Recuperar copia de la nube</h3>
+      <form onsubmit="cloudRestore(event)">
+        <p class="bk-note">${D._cloud?'Trae la última copia guardada en tu Google Drive. Si estás en un celular nuevo, pega tu código de recuperación.':'Pega tu código de recuperación (empieza por MF1.). Lo encuentras en el script de Google: elige la función <b>codigoRecuperacion</b> y dale Ejecutar.'}</p>
+        <div class="fg"><label>Código de recuperación ${D._cloud?'(opcional)':''}</label><input id="f1" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="MF1.…"><div class="hint" id="rsHint"></div></div>
+        <div class="m-actions"><button type="button" class="btn btn-ghost" onclick="closeM()">Cancelar</button><button type="submit" class="btn">Recuperar</button></div>
+      </form>`;
+  } else if(type==='add'){
     const b=(t,ic,bg,title,sub)=>`<button class="sheet-btn" onclick="modal('${t}')"><span class="tx-ic" style="background:${bg}">${ic}</span><b>${title}</b><small>${sub}</small></button>`;
     m.innerHTML=`<h3>¿Qué quieres registrar?</h3><div class="sheet-grid">
       ${b('expense','💸','#FCEBEA','Gasto','Compra, pago, pasaje')}
@@ -2122,6 +2400,12 @@ async function fetchAjustes(){
         });
       };
       if(b.body.dueDays){apply(D.fixedExpenses,b.body.dueDays.fixed);apply(D.debts,b.body.dueDays.debts)}
+      if(b.body.respaldo&&b.body.respaldo.u&&b.body.respaldo.s){
+        const nuevo=!D._cloud||D._cloud.u!==b.body.respaldo.u;
+        D._cloud={u:b.body.respaldo.u,s:b.body.respaldo.s,last:(D._cloud&&D._cloud.last)||0};
+        if(nuevo)said.push('Respaldo en la nube activado.');
+        setTimeout(()=>cloudBackup(true),1500);
+      }
       D._ajustes=b.id;
       if(n)said.push('Días de pago actualizados: '+n+'.');
     }
@@ -2135,7 +2419,7 @@ async function fetchAjustes(){
       const bodies=b.body.batches
         ?b.body.batches.filter(x=>x.id>prev).sort((x,y)=>x.id-y.id).map(x=>x.body||{})
         :[b.body];
-      let added=0,moved=0,debtsN=0,rmN=0,payN=0,balN=0,undoN=0,movN=0,linkN=0;const ingTxt=[];
+      let added=0,moved=0,debtsN=0,rmN=0,payN=0,balN=0,undoN=0,movN=0,linkN=0,learnN=0;const ingTxt=[];
       const near=(x,y)=>Math.abs(new Date(x).getTime()-new Date(y).getTime())<=3*864e5;
       if(!D._mailKeys)D._mailKeys=[];
       for(const a of bodies){
@@ -2241,7 +2525,7 @@ async function fetchAjustes(){
         if(m.kind==='ingreso'){
           const dup=D.incomes.find(i=>!i.mail&&i.amount===m.amount&&i.accountId===acc.id&&near(i.date,m.date));
           if(dup){dup.mail=m.k;dup.linked=true;linkN++;return}
-          D.incomes.push({id:nid(),source:m.desc,amount:m.amount,date:m.date,accountId:acc.id,mail:m.k});
+          D.incomes.push({id:nid(),source:m.desc,amount:m.amount,date:m.date,accountId:acc.id,mail:m.k,...(m.ref?{ref:m.ref}:{})});
           acc.balance+=m.amount;movN++;ingTxt.push(f$(m.amount)+' de '+m.desc);return;
         }
         if(m.kind==='transfer'){
@@ -2259,8 +2543,12 @@ async function fetchAjustes(){
         if(m.pays){type=m.pays.type==='fixed'?'fixed':'debts';src=(type==='fixed'?D.fixedExpenses:D.debts).find(x=>norm(x.name)===norm(m.pays.name))||null}
         const fc=src?findCatFor(src.name):null;
         const eid=nid();
-        D.expenses.push({id:eid,desc:src?src.name+(src.entity?' – '+src.entity:''):m.desc,catId:fc!==null?fc:catId(m.cat||'Otros'),
-          amount:m.amount,accountId:acc.id,date:m.date,mail:m.k,linked:!!src});
+        // Si ya le habías puesto categoría (o nombre) a este mismo comercio, se usa lo que aprendió la app.
+        const rule=src?null:ruleFor(m.ref,m.desc);
+        if(rule)learnN++;
+        D.expenses.push({id:eid,desc:src?src.name+(src.entity?' – '+src.entity:''):(rule&&rule.desc)||m.desc,
+          catId:fc!==null?fc:(rule&&catById(rule.catId)?rule.catId:catId(m.cat||'Otros')),
+          amount:m.amount,accountId:acc.id,date:m.date,mail:m.k,linked:!!src,...(m.ref?{ref:m.ref}:{})});
         acc.balance-=m.amount;movN++;
         if(!src)return;
         const mo=m.month||(type==='fixed'?m.date.slice(0,7):null);
@@ -2288,6 +2576,7 @@ async function fetchAjustes(){
       D._datos=b.id;
       if(ingTxt.length)said.push('Te entró '+ingTxt.join(' y ')+'.');
       if(movN-ingTxt.length>0)said.push((movN-ingTxt.length)===1?'Se registró 1 movimiento del banco.':'Se registraron '+(movN-ingTxt.length)+' movimientos del banco.');
+      if(learnN)said.push(learnN===1?'1 movimiento se categorizó solo con lo que ya aprendió.':learnN+' movimientos se categorizaron solos con lo que ya aprendió.');
       if(linkN)said.push(linkN===1?'1 movimiento ya lo tenías registrado.':linkN+' movimientos ya los tenías registrados.');
       if(undoN)said.push(undoN===1?'Se quitó 1 pago repetido.':'Se quitaron '+undoN+' pagos repetidos.');
       if(added)said.push(added===1?'Se restauró 1 gasto.':'Se restauraron '+added+' gastos.');

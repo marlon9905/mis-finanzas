@@ -9,6 +9,7 @@
 //   nequiCredits   { "<número de crédito>": "<nombre de la deuda en la app>" }
 //   incomeNames    { "<texto del banco>": "<nombre a mostrar>" }
 //   payRules       [{ match: "<regex>", amount?: n, pays: { type: "fixed"|"debts", name } }]
+// Cada movimiento lleva "ref" (comercio, llave QR o cuenta destino) para que la app aprenda sus categorías.
 import { readFileSync } from 'node:fs';
 
 const [cfgPath, mailPath] = process.argv.slice(2);
@@ -67,15 +68,15 @@ for (const m of mails) {
   if (/bancolombia/i.test(m.from)) {
     const body = text.replace(/^.*?Bancolombia:\s*/i, '');
     if ((x = body.match(/Recibiste (?:un pago|una transferencia) por \$([\d.,]+) de (.+?) (?:a|en) tu cuenta/i))) {
-      movements.push({ ...base, kind: 'ingreso', amount: money(x[1]), account: 'Bancolombia', desc: incomeName(x[2]) });
+      movements.push({ ...base, kind: 'ingreso', amount: money(x[1]), account: 'Bancolombia', desc: incomeName(x[2]), ref: 'de:' + clean(x[2]).toUpperCase() });
     } else if ((x = body.match(/Compraste \$([\d.,]+) en (.+?) con tu T\.?\s?Deb/i))) {
       const name = clean(x[2]), amount = money(x[1]);
-      movements.push({ ...base, kind: 'gasto', amount, account: 'Bancolombia', desc: title(name), cat: catFor(name), ...payment(name, amount, date) });
+      movements.push({ ...base, kind: 'gasto', amount, account: 'Bancolombia', desc: title(name), cat: catFor(name), ref: 'com:' + name.toUpperCase(), ...payment(name, amount, date) });
     } else if ((x = body.match(/Pagaste \$([\d.,]+) a (.+?) desde tu producto/i))) {
       const name = clean(x[2]), amount = money(x[1]);
-      movements.push({ ...base, kind: 'gasto', amount, account: 'Bancolombia', desc: title(name), cat: catFor(name), ...payment(name, amount, date) });
+      movements.push({ ...base, kind: 'gasto', amount, account: 'Bancolombia', desc: title(name), cat: catFor(name), ref: 'com:' + name.toUpperCase(), ...payment(name, amount, date) });
     } else if ((x = body.match(/pagaste \$([\d.,]+) por c[oó]digo QR .*?a la llave (\d+)/i))) {
-      movements.push({ ...base, kind: 'gasto', amount: money(x[1]), account: 'Bancolombia', desc: 'Pago con QR', cat: 'Otros' });
+      movements.push({ ...base, kind: 'gasto', amount: money(x[1]), account: 'Bancolombia', desc: 'Pago con QR', cat: 'Otros', ref: 'qr:' + x[2] });
     } else if ((x = body.match(/Transferiste \$([\d.,]+) desde tu cuenta \*?\d+ a la cuenta \*?(\d+)/i))) {
       const own = (cfg.ownAccounts || {})[x[2]];
       // Cuentas a las que pasas plata para pagar una deuda (p. ej. la Cuenta Nu para la tarjeta).
@@ -85,7 +86,7 @@ for (const m of mails) {
         movements.push({ ...base, kind: 'gasto', amount, account: 'Bancolombia', desc: p.name, cat: 'Deudas',
           pays: { type: p.type, name: p.name }, month: p.mark ? date.slice(0, 7) : undefined });
       } else if (own) movements.push({ ...base, kind: 'transfer', amount: money(x[1]), account: 'Bancolombia', to: own });
-      else movements.push({ ...base, kind: 'gasto', amount: money(x[1]), account: 'Bancolombia', desc: 'Transferencia a *' + x[2].slice(-4), cat: 'Otros' });
+      else movements.push({ ...base, kind: 'gasto', amount: money(x[1]), account: 'Bancolombia', desc: 'Transferencia a *' + x[2].slice(-4), cat: 'Otros', ref: 'cta:' + x[2] });
     } else if ((x = body.match(/Retiraste \$([\d.,]+) en (.+?) de tu T/i))) {
       movements.push({ ...base, kind: 'transfer', amount: money(x[1]), account: 'Bancolombia', to: 'Efectivo' });
     } else {
