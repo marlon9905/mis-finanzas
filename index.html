@@ -377,6 +377,16 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .voz-ok-t{flex:1;min-width:0;overflow-wrap:anywhere}
 .voz-ok button{border:none;background:none;color:var(--green);font-weight:700;font-size:13px;cursor:pointer;padding:0;font-family:inherit;white-space:nowrap}
 .voz-falta{color:var(--red)}
+.voz-lista{display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
+.voz-item{background:var(--bg);border-radius:var(--r-sm);padding:10px;display:flex;flex-direction:column;gap:8px}
+.voz-item-top{display:flex;align-items:center;gap:8px}
+.voz-item-ic{width:32px;height:32px;flex:none;border-radius:10px;background:var(--card);display:flex;align-items:center;justify-content:center;font-size:16px}
+.voz-item input,.voz-item select,.voz-pie input,.voz-pie select{min-width:0;width:100%;font:inherit;font-size:16px;border:1.5px solid var(--border);border-radius:10px;padding:8px 10px;background-color:var(--card);color:var(--fg)}
+.voz-item-top input{flex:1;font-weight:600}
+.voz-item-row{display:grid;grid-template-columns:1fr 120px;gap:8px}
+.voz-pie{grid-template-columns:1fr 1fr}
+.voz-pie .fg{margin:0}
+.voz-x{width:32px;height:32px;flex:none;border:none;border-radius:10px;background:var(--red-soft);color:var(--red);font-size:14px;cursor:pointer}
 .sheet-btn{border:none;background:var(--bg);border-radius:16px;padding:16px 12px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;cursor:pointer;text-align:left}
 .sheet-btn b{font-size:14px}
 .sheet-btn small{font-size:12px;color:var(--fg2)}
@@ -569,7 +579,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
     <div class="bk-msg" id="bkMsg"></div>
     <textarea class="bk-text" id="bkText" readonly hidden></textarea>
   </div>
-  <p class="app-ver">Versión 24</p>
+  <p class="app-ver">Versión 25</p>
 </div>
 
 <button class="fab" onclick="modal('add')" aria-label="Agregar"><svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
@@ -2000,6 +2010,7 @@ function renderTrend(){
 
 // Modal
 function modal(type,id){
+  window._vozSug=null;
   const m=document.getElementById('mc');
   const catOpts=D.categories.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
   const accOpts=D.accounts.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('');
@@ -2191,7 +2202,7 @@ function closeM(){vozCancelar();document.getElementById('ov').classList.remove('
 // Dictas la frase, voz.js la interpreta y se abre el formulario de siempre ya lleno para que lo confirmes.
 // Así se usa el mismo guardado de siempre (incluido no duplicar lo que ya llegó por correo).
 let _vozRec=null;
-const VOZ_EJEMPLOS=['almuerzo quince mil con Nequi','gasolina veinte mil','me pagó mi tía cien mil a Nequi','pasé cincuenta mil de Bancolombia a Nequi','ayer mercado ochenta mil en efectivo'];
+const VOZ_EJEMPLOS=['almuerzo quince mil con Nequi','almuerzo 15 mil y pasaje 3 mil','pagué la cuota de la Corporación','me pagó mi tía cien mil a Nequi','pasé cincuenta mil de Bancolombia a Nequi'];
 function vozHtml(){
   return `<h3>Dime qué registrar</h3>
     <button type="button" class="voz-mic" id="vozMic" onclick="vozEscuchar()" aria-label="Hablar">
@@ -2250,31 +2261,141 @@ function vozEscuchar(){
 }
 function vozRepetir(){modal('voz');if(window._vozRoto){document.getElementById('vozTxt').focus()}else vozEscuchar()}
 function vozCancelar(){if(_vozRec){const r=_vozRec;_vozRec=null;try{r.abort()}catch(e){}}}
+function vozCtx(){
+  const nequi=D.accounts.find(a=>/nequi/i.test(a.name));
+  return {accounts:D.accounts,categories:D.categories,expenses:D.expenses,today:td(),
+    defaultAccId:(D._vozAcc&&D.accounts.some(a=>a.id===D._vozAcc))?D._vozAcc:(nequi?nequi.id:null)};
+}
+// Lo que la app ya aprendió de ese nombre manda sobre la adivinanza.
+function vozRegla(r){
+  r.voz={desc:r.desc,catId:r.catId};
+  const rule=ruleFor(null,r.desc);
+  if(rule){if(rule.catId&&catById(rule.catId))r.catId=rule.catId;if(rule.desc)r.desc=rule.desc}
+  r.sug={key:r.voz.desc,desc:r.desc,catId:r.catId};
+  return r;
+}
+// Si corriges el nombre o la categoría antes de guardar, la próxima vez llega así.
+function vozAprender(sug,fin){
+  if(!sug||!fin.catId)return;
+  if(fin.catId===sug.catId&&fin.desc===sug.desc)return;
+  if(!D.catRules)D.catRules={};
+  const rule={catId:fin.catId};if(fin.desc&&fin.desc!==sug.key)rule.desc=fin.desc;
+  ruleKeys(null,sug.key).forEach(k=>{D.catRules[k]=rule});
+  if(fin.desc)ruleKeys(null,fin.desc).forEach(k=>{D.catRules[k]={catId:fin.catId}});
+}
+function vozObligaciones(){
+  const m=cm(),ps=D.paidStatus[m]||{};
+  const paid=(t,id)=>(ps[t]||[]).some(x=>x&&x.id===id);
+  const out=[];
+  D.fixedExpenses.forEach(f=>out.push({type:'fixed',id:f.id,name:f.name,amount:f.amount||0,paid:paid('fixed',f.id)}));
+  D.debts.forEach(d=>{
+    if(!(d.balance>0))return;
+    const sc=(d.schedule||[]).find(x=>x.month===m);
+    out.push({type:'debts',id:d.id,name:d.name,amount:sc?sc.amount:(d.monthlyTarget||0),paid:paid('debts',d.id)});
+  });
+  return out;
+}
+function vozBanner(que,txt,extra){
+  document.querySelector('#mc h3').insertAdjacentHTML('afterend',
+    `<div class="voz-ok"><span class="voz-ok-ic">🎙️</span><div class="voz-ok-t">Entendí <b>${que}</b>: «${esc(txt)}». ${extra||'Revisa y toca guardar.'}</div><button type="button" onclick="vozRepetir()">Repetir</button></div>`);
+}
 function vozEntender(ev){
   if(ev)ev.preventDefault();
   const el=document.getElementById('vozTxt');const txt=el?vozCorregir(el.value,D.accounts).trim():'';
   if(!txt){const e=document.getElementById('vozEstado');if(e)e.textContent='Primero di o escribe qué quieres registrar.';return}
   vozCancelar();
-  const nequi=D.accounts.find(a=>/nequi/i.test(a.name));
-  const r=parseVoz(txt,{accounts:D.accounts,categories:D.categories,expenses:D.expenses,
-    defaultAccId:(D._vozAcc&&D.accounts.some(a=>a.id===D._vozAcc))?D._vozAcc:(nequi?nequi.id:null),today:td()});
-  if(r.kind==='gasto'){
-    // Lo que la app ya aprendió de ese comercio manda sobre la adivinanza.
-    const rule=ruleFor(null,r.desc);
-    if(rule){if(rule.catId&&catById(rule.catId))r.catId=rule.catId;if(rule.desc)r.desc=rule.desc}
-    if(!r.accountGuessed)D._vozAcc=r.accountId;
+  const ctx=vozCtx();
+  const todo=parseVoz(txt,ctx);
+
+  // 1) ¿Es el pago de una cuota o de un pago fijo?
+  const ob=vozObligacion(txt,{obligations:vozObligaciones()});
+  if(ob){
+    if(ob.paid){
+      const e=document.getElementById('vozEstado');
+      if(e)e.innerHTML='<b>'+esc(ob.name)+'</b> ya está marcada como pagada este mes. Si fue un abono extra, regístralo en Deudas → Abonar.';
+      return;
+    }
+    const monto=ob.dicho||ob.amount||0;
+    payFijo(ob.type,ob.id,monto,esc(ob.name));
+    const banco=D.accounts.find(a=>/bancolombia/i.test(a.name));
+    const acc=!todo.accountGuessed?todo.accountId:(banco?banco.id:null);
+    if(acc)document.getElementById('fp2').value=acc;
+    vozBanner('el pago de '+esc(ob.name),txt,(monto?'':'<b class="voz-falta">Escribe el monto.</b> ')+'Al pagar, queda marcada y '+(ob.type==='debts'?'baja la deuda.':'sale de pendientes.'));
+    if(!monto)document.getElementById('fp1').focus();
+    return;
   }
+
+  // 2) ¿Varios gastos en una sola frase?
+  const partes=vozDividir(txt);
+  if(partes.length>1){
+    const items=partes.map(p=>{
+      const r=parseVoz(p,ctx);
+      if(r.accountGuessed&&!todo.accountGuessed)r.accountId=todo.accountId;   // "...con Nequi" al final vale para todos
+      if(r.date===ctx.today&&todo.date!==ctx.today)r.date=todo.date;           // "ayer ..." al principio también
+      return r.kind==='gasto'?vozRegla(r):r;
+    });
+    if(items.every(r=>r.kind==='gasto'&&r.amount>0)){
+      if(!todo.accountGuessed)D._vozAcc=todo.accountId;
+      return vozLista(items,txt);
+    }
+  }
+
+  // 3) Un solo movimiento.
+  const r=todo;
+  if(r.kind==='gasto'){vozRegla(r);if(!r.accountGuessed)D._vozAcc=r.accountId}
   const type=r.kind==='ingreso'?'income':r.kind==='transfer'?'transfer':'expense';
   modal(type);
   const set=(id,v)=>{const x=document.getElementById(id);if(x&&v!=null&&v!=='')x.value=v};
   const money=r.amount?Number(r.amount).toLocaleString('es-CO'):'';
-  if(type==='expense'){set('f1',r.desc);set('f2',r.catId);set('f3',money);set('f4',r.accountId);set('f5',r.date)}
+  if(type==='expense'){set('f1',r.desc);set('f2',r.catId);set('f3',money);set('f4',r.accountId);set('f5',r.date);window._vozSug=r.sug}
   if(type==='income'){set('f1',r.desc);set('f2',money);set('f3',r.accountId);set('f4',r.date)}
   if(type==='transfer'){set('f1',r.accountId);set('f2',r.toId);set('f3',money);set('f4',r.date)}
   const que={expense:'un gasto',income:'un ingreso',transfer:'una transferencia'}[type];
-  document.querySelector('#mc h3').insertAdjacentHTML('afterend',
-    `<div class="voz-ok"><span class="voz-ok-ic">🎙️</span><div class="voz-ok-t">Entendí <b>${que}</b>: «${esc(txt)}». Revisa y toca guardar.${r.amount?'':'<br><b class="voz-falta">No entendí el monto: escríbelo abajo.</b>'}</div><button type="button" onclick="vozRepetir()">Repetir</button></div>`);
+  vozBanner(que,txt,r.amount?'':'Revisa y toca guardar.<br><b class="voz-falta">No entendí el monto: escríbelo abajo.</b>');
   if(!r.amount){const f=document.getElementById(type==='income'?'f2':'f3');if(f)f.focus()}
+}
+// Lista para guardar varios gastos de una vez.
+function vozLista(items,txt){
+  window._vozItems=items;
+  const m=document.getElementById('mc');
+  const catOpts=sel=>D.categories.map(c=>`<option value="${c.id}"${c.id===sel?' selected':''}>${esc(c.name)}</option>`).join('');
+  const accOpts=D.accounts.map(a=>`<option value="${a.id}"${a.id===items[0].accountId?' selected':''}>${esc(a.name)}</option>`).join('');
+  m.innerHTML=`<h3>Registrar ${items.length} gastos</h3>
+    <form onsubmit="vozGuardarLista(event)">
+      <div class="voz-lista">${items.map((r,i)=>`<div class="voz-item" id="vi-${i}">
+        <div class="voz-item-top"><span class="voz-item-ic">${catMeta(catNameOf(r.catId))[0]}</span><input id="vi-d-${i}" value="${esc(r.desc)}" aria-label="Descripción"><button type="button" class="voz-x" onclick="vozQuitar(${i})" aria-label="Quitar">✕</button></div>
+        <div class="voz-item-row"><select id="vi-c-${i}" aria-label="Categoría">${catOpts(r.catId)}</select><input id="vi-m-${i}" type="text" inputmode="numeric" data-money value="${Number(r.amount).toLocaleString('es-CO')}" aria-label="Monto"></div>
+      </div>`).join('')}</div>
+      <div class="voz-item-row voz-pie"><div class="fg"><label>Cuenta</label><select id="vi-acc">${accOpts}</select></div><div class="fg"><label>Fecha</label><input id="vi-f" type="date" value="${items[0].date}"></div></div>
+      <div class="m-actions"><button type="button" class="btn btn-ghost" onclick="closeM()">Cancelar</button><button type="submit" class="btn" id="vi-ok">Guardar ${items.length} gastos</button></div>
+    </form>`;
+  vozBanner(items.length+' gastos',txt,'Revisa cada uno y guarda todo junto.');
+  document.getElementById('ov').classList.add('on');
+  setupMoneyInputs();
+}
+function vozQuitar(i){
+  const el=document.getElementById('vi-'+i);if(el)el.remove();
+  const n=document.querySelectorAll('.voz-item').length;
+  const b=document.getElementById('vi-ok');if(b)b.textContent=n?'Guardar '+n+(n===1?' gasto':' gastos'):'Nada que guardar';
+}
+function vozGuardarLista(e){
+  e.preventDefault();
+  const accId=gn('vi-acc'),date=g('vi-f');let n=0;
+  (window._vozItems||[]).forEach((r,i)=>{
+    if(!document.getElementById('vi-'+i))return;
+    const desc=g('vi-d-'+i)||r.desc,catId=gn('vi-c-'+i),amt=gn('vi-m-'+i);
+    if(!(amt>0))return;
+    const m=mailMatch(D.expenses,amt,accId,date);
+    if(m){m.linked=true;m.desc=desc;m.catId=catId}
+    else{
+      D.expenses.push({id:nid(),desc,catId,amount:amt,accountId:accId,date});
+      const acc=D.accounts.find(a=>a.id===accId);if(acc)acc.balance-=amt;
+    }
+    vozAprender(r.sug,{desc,catId});n++;
+  });
+  window._vozItems=null;
+  closeM();render();
+  if(n)toast(n===1?'Listo: se guardó 1 gasto.':'Listo: se guardaron '+n+' gastos.');
 }
 
 function addAccount(e){e.preventDefault();D.accounts.push({id:nid(),name:g('f1'),balance:gn('f2')});closeM();render()}
@@ -2291,6 +2412,8 @@ function addIncome(e){
 }
 function addExpense(e){
   e.preventDefault();const amt=gn('f3'),accId=gn('f4');
+  const sug=window._vozSug;window._vozSug=null;
+  vozAprender(sug,{desc:g('f1'),catId:gn('f2')});
   // Si el gasto ya llegó por correo, se corrige ese en vez de crear otro.
   const m=mailMatch(D.expenses,amt,accId,g('f5'));
   if(m){m.linked=true;m.desc=g('f1')||m.desc;m.catId=gn('f2')||m.catId}

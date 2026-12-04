@@ -241,4 +241,71 @@ function parseVoz(text, ctx) {
   return res;
 }
 
-if (typeof module !== 'undefined') module.exports = { parseVoz, vozMontos, vozCorregir };
+// ───────── Cuotas y pagos fijos ─────────
+// "pagué la cuota de la Corporación", "ya pagué el arriendo", "pagué el SOAT por Nequi".
+const VOZ_PAGO = /\b(pague|pagar|pago|pagamos|cancele|cancelar|abone|abonar|abono|pagando|ya pague)\b/;
+// [cómo lo dices, cómo se llama en la app]
+const VOZ_OBL_ALIAS = [
+  [/\btarjeta\b|\bnu\b/, /tarjeta|^nu$/], [/especializacion/, /especializacion/], [/\bcredito\b/, /credito/],
+  [/celular|telefono|\bplan\b|claro|comcel/, /telefono/], [/tecno|tecnomecanica|revision/, /tecnomecanica/],
+  [/\bsoat\b|seguro de la moto|seguro obligatorio/, /soat/], [/impuesto/, /impuesto/], [/corporacion|\bcorpo\b/, /corporacion/],
+  [/arriendo|alquiler/, /arriendo/], [/\bluz\b|energia|enel/, /^luz/], [/\bagua\b|acueducto/, /^agua/], [/\bgas\b|alcanos/, /^gas\b/],
+  [/internet|wifi|chilco/, /internet/], [/\bsalud\b|\beps\b|planilla|compensar|seguridad social/, /salud/], [/claude/, /claude/],
+];
+const VOZ_OBL_GENERICAS = ['moto', 'nequi', 'bancolombia', 'efectivo', 'plan', 'pago', 'cuota'];
+
+// ctx.obligations: [{ type, id, name, amount, paid }]. Devuelve la que nombras, o null.
+function vozObligacion(text, ctx) {
+  const n = voz_norm(text);
+  if (!VOZ_PAGO.test(n) && !/\bcuota\b/.test(n)) return null;
+  const conTarjeta = /\bcon (la )?(tarjeta|nu)\b/.test(n);       // "almuerzo con la tarjeta Nu" es una compra, no el pago
+  const dicho = (vozMontos(n.split(/\s+/)).sort((a, b) => b.value - a.value)[0] || {}).value || 0;
+  const cands = [];
+  (ctx.obligations || []).forEach(o => {
+    const on = voz_norm(o.name);
+    let score = 0;
+    VOZ_OBL_ALIAS.forEach(([said, name]) => {
+      if (conTarjeta && name.source.includes('tarjeta')) return;
+      if (said.test(n) && name.test(on)) score += 2;
+    });
+    on.split(/[^a-z0-9]+/).filter(w => w.length > 3 && !VOZ_OBL_GENERICAS.includes(w) && !/^\d+$/.test(w))
+      .forEach(w => { if (new RegExp('\\b' + w + '\\b').test(n)) score += 1; });
+    // Un monto muy pequeño frente a la cuota es otra cosa ("pagué una botella de agua 2 mil").
+    if (score && dicho && ((o.amount > 0 && dicho < o.amount * 0.3) || dicho < 10000)) score = 0;
+    if (score) cands.push({ o, score });
+  });
+  if (!cands.length) return null;
+  cands.sort((a, b) => b.score - a.score || (a.o.paid ? 1 : 0) - (b.o.paid ? 1 : 0));
+  if (cands[1] && cands[1].score === cands[0].score && !!cands[1].o.paid === !!cands[0].o.paid) return null; // ambiguo
+  return { ...cands[0].o, dicho };
+}
+
+// ───────── Varias cosas en una frase ─────────
+// "almuerzo quince mil y pasaje tres mil" -> ["almuerzo quince mil", "pasaje tres mil"].
+// No parte "treinta y cinco mil" ni "pan y leche 8.500" (cada parte debe tener su propio monto).
+const VOZ_DECENAS = new Set(['veinte', 'treinta', 'cuarenta', 'cincuenta', 'sesenta', 'setenta', 'ochenta', 'noventa']);
+function vozDividir(text) {
+  const raw = String(text || '').replace(/,(?!\d)|(?<!\d),/g, ' , ').replace(/\s+/g, ' ').trim();
+  const orig = raw.split(' ');
+  const w = orig.map(voz_norm);
+  const trozos = [[]];
+  for (let i = 0; i < orig.length; i++) {
+    const sep = w[i] === ',' || w[i] === ';' || w[i] === 'tambien' || w[i] === 'ademas' || w[i] === 'luego' ||
+      (w[i] === 'y' && !((VOZ_DECENAS.has(w[i - 1]) || /^\d+$/.test(w[i - 1] || '')) && (w[i + 1] in VOZ_NUM)));
+    if (sep) { if (trozos[trozos.length - 1].length) trozos.push([]); continue; }
+    trozos[trozos.length - 1].push(orig[i]);
+  }
+  const partes = trozos.filter(t => t.length).map(t => t.join(' '));
+  const tieneMonto = s => vozMontos(voz_norm(s).split(/\s+/).flatMap(x => { const m = x.match(/^(\$?\d[\d.,]*)(mil|lucas?|millones|millon|palos?)$/); return m ? [m[1], m[2]] : [x]; })).some(m => m.value > 0);
+  // Las partes sin monto se pegan a la siguiente ("pan y leche 8.500") o a la anterior si es la última.
+  const out = [];
+  let pend = '';
+  partes.forEach(p => {
+    const s = (pend ? pend + ' y ' : '') + p;
+    if (tieneMonto(p)) { out.push(s); pend = ''; } else pend = s;
+  });
+  if (pend) { if (out.length) out[out.length - 1] += ' ' + pend; else out.push(pend); }
+  return out.length ? out : [String(text || '')];
+}
+
+if (typeof module !== 'undefined') module.exports = { parseVoz, vozMontos, vozCorregir, vozObligacion, vozDividir };
